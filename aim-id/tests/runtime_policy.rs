@@ -46,11 +46,7 @@ impl Drop for TempDir {
     }
 }
 
-fn spawn_child(
-    mode: &str,
-    ort_dylib: Option<&OsStr>,
-    test_path: Option<&Path>,
-) -> Output {
+fn spawn_child(mode: &str, ort_dylib: Option<&OsStr>, test_path: Option<&Path>) -> Output {
     let exe = std::env::current_exe().expect("current test executable");
     let mut cmd = Command::new(exe);
     cmd.arg("child_entry")
@@ -112,10 +108,7 @@ fn child_entry() {
                 .find(&prefix)
                 .unwrap_or_else(|| panic!("error must name override path {prefix:?}: {msg}"));
             let cause = &msg[idx + prefix.len()..];
-            assert!(
-                cause.contains("not found"),
-                "error must name cause: {msg}"
-            );
+            assert!(cause.contains("not found"), "error must name cause: {msg}");
         }
         "strict_corrupt" => {
             let path = test_path.expect("test path");
@@ -163,7 +156,10 @@ fn child_entry() {
             symlink(aim_id::DEFAULT_ORT_LIB_PATH, &path).expect("symlink system library");
             let env = aim_id::environment().expect("retry must succeed once library appears");
             let again = aim_id::environment().expect("cached after retry");
-            assert!(std::ptr::eq(env, again), "success after retry must be cached");
+            assert!(
+                std::ptr::eq(env, again),
+                "success after retry must be cached"
+            );
         }
         "retry_corrupt" => {
             let path = test_path.expect("test path");
@@ -178,7 +174,10 @@ fn child_entry() {
             symlink(aim_id::DEFAULT_ORT_LIB_PATH, &path).expect("symlink system library");
             let env = aim_id::environment().expect("retry must succeed once library is valid");
             let again = aim_id::environment().expect("cached after retry");
-            assert!(std::ptr::eq(env, again), "success after retry must be cached");
+            assert!(
+                std::ptr::eq(env, again),
+                "success after retry must be cached"
+            );
         }
         other => panic!("unknown child mode: {other}"),
     }
@@ -188,11 +187,7 @@ fn child_entry() {
 fn strict_override_missing_path_errors_without_fallback() {
     let dir = TempDir::new("missing");
     let missing = dir.path().join("does-not-exist.so");
-    let output = spawn_child(
-        "strict_missing",
-        Some(missing.as_os_str()),
-        Some(&missing),
-    );
+    let output = spawn_child("strict_missing", Some(missing.as_os_str()), Some(&missing));
     assert_child_ok(output);
 }
 
@@ -201,11 +196,7 @@ fn strict_override_corrupt_file_errors_without_fallback() {
     let dir = TempDir::new("corrupt");
     let corrupt = dir.path().join("not-a-library.so");
     fs::write(&corrupt, b"this is not an ELF shared library").expect("write corrupt file");
-    let output = spawn_child(
-        "strict_corrupt",
-        Some(corrupt.as_os_str()),
-        Some(&corrupt),
-    );
+    let output = spawn_child("strict_corrupt", Some(corrupt.as_os_str()), Some(&corrupt));
     assert_child_ok(output);
 }
 
