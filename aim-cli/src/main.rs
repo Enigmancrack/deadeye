@@ -6,15 +6,15 @@ mod args;
 mod clock;
 mod engine;
 mod hudwire;
-mod logger;
 mod pipeline;
 mod probe;
+mod replay;
 mod selftest;
 mod status;
 
 use clap::Parser;
 
-use crate::args::Cli;
+use crate::args::{Cli, Command};
 
 fn main() {
     let code = run(&Cli::parse());
@@ -24,6 +24,12 @@ fn main() {
 }
 
 fn run(cli: &Cli) -> i32 {
+    if let Some(cmd) = &cli.command {
+        return match cmd {
+            Command::Replay { fixture, json } => replay::run_replay(fixture, *json),
+            Command::BenchReplay { frames } => replay::run_bench(*frames),
+        };
+    }
     let preset = args::resolve_preset(cli);
     let cfg = args::build_cfg(cli, preset);
     if cfg.cap_w == 0 || cfg.cap_h == 0 {

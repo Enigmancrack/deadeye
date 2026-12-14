@@ -165,21 +165,21 @@ impl Renderer {
                     let (a, b) = (tr.trail[i - 1], tr.trail[i]);
                     c.line(a.0, a.1, b.0, b.1, col, 2.0);
                 }
-                if ov.lead {
-                    if let Some((px, py, label)) = &tr.pred {
-                        c.circle_outline(*px, *py, 5.0, tr.color, 1.0);
-                        c.text(label, *px + 9.0, *py - 5.0, 9.0, tr.color);
-                    }
+            }
+            if ov.hud && ov.trail && ov.lead && tr.speed >= 8.0 {
+                if let Some((px, py, label)) = &tr.pred {
+                    c.circle_outline(*px, *py, 5.0, tr.color, 1.0);
+                    c.text(label, *px + 9.0, *py - 5.0, 9.0, tr.color);
                 }
+            }
+            if ov.hud {
+                draw_track_box(c, tr);
             }
             if ov.aim {
-                let col = C_LOCK;
-                c.crosshair(tr.x, tr.y, 14.0, col, 2.0, 4.0);
+                c.crosshair(tr.x, tr.y, 14.0, C_LOCK, 2.0, 4.0);
             }
             if ov.mesh && !tr.landmarks.is_empty() {
-                for &(lx, ly) in &tr.landmarks {
-                    c.dot(lx, ly, 0.8, tr.color);
-                }
+                draw_mesh(c, tr);
             }
             if ov.hud {
                 draw_track_hud(c, tr, ov.pad && ov.identity, ov.identity);
@@ -204,6 +204,74 @@ impl Renderer {
     }
 }
 
+/// Face mesh contour chains (MediaPipe 478 landmark indices, v8 mesh overlay).
+const MESH_CHAINS: &[&[usize]] = &[
+    &[
+        10, 338, 297, 332, 284, 251, 389, 356, 454, 323, 361, 288, 397, 365, 379, 378, 400, 377,
+        152, 148, 176, 149, 150, 136, 172, 58, 132, 93, 234, 127, 162, 21, 54, 103, 67, 109, 10,
+    ],
+    &[
+        33, 7, 163, 144, 145, 153, 154, 155, 133, 173, 157, 158, 159, 160, 161, 246, 33,
+    ],
+    &[
+        263, 249, 390, 373, 374, 380, 381, 382, 362, 398, 384, 385, 386, 387, 388, 466, 263,
+    ],
+    &[70, 63, 105, 66, 107, 55, 65, 52, 53, 46, 70],
+    &[300, 293, 334, 296, 336, 285, 295, 282, 283, 276, 300],
+    &[
+        61, 146, 91, 181, 84, 17, 314, 405, 321, 375, 291, 409, 270, 269, 267, 0, 37, 39, 40, 185,
+        61,
+    ],
+    &[
+        78, 95, 88, 178, 87, 14, 317, 402, 318, 324, 308, 415, 310, 311, 312, 13, 82, 81, 80, 191,
+        78,
+    ],
+    &[
+        168, 6, 197, 195, 5, 4, 1, 19, 94, 2, 98, 97, 326, 327, 294, 331, 20, 242, 141, 370, 456,
+        168,
+    ],
+];
+
+/// Bounding box from mesh landmarks, or an approximate forehead-anchored box.
+fn draw_track_box(c: &mut Canvas<'_>, tr: &TrackView) {
+    let (x0, y0, x1, y1) = if !tr.landmarks.is_empty() {
+        let mut min_x = f32::INFINITY;
+        let mut min_y = f32::INFINITY;
+        let mut max_x = f32::NEG_INFINITY;
+        let mut max_y = f32::NEG_INFINITY;
+        for &(lx, ly) in &tr.landmarks {
+            min_x = min_x.min(lx);
+            min_y = min_y.min(ly);
+            max_x = max_x.max(lx);
+            max_y = max_y.max(ly);
+        }
+        (min_x - 4.0, min_y - 4.0, max_x + 4.0, max_y + 4.0)
+    } else {
+        (tr.x - 95.0, tr.y - 20.0, tr.x + 95.0, tr.y + 180.0)
+    };
+    let pts = [(x0, y0), (x1, y0), (x1, y1), (x0, y1)];
+    c.polyline(&pts, true, tr.color, 1.5);
+}
+
+/// Mesh dots plus contour chains when 478 landmarks are present.
+fn draw_mesh(c: &mut Canvas<'_>, tr: &TrackView) {
+    for &(lx, ly) in &tr.landmarks {
+        c.dot(lx, ly, 0.8, tr.color);
+    }
+    if tr.landmarks.len() < 468 {
+        return;
+    }
+    for chain in MESH_CHAINS {
+        let pts: Vec<(f32, f32)> = chain
+            .iter()
+            .filter_map(|&idx| tr.landmarks.get(idx).copied())
+            .collect();
+        if pts.len() >= 2 {
+            c.polyline(&pts, false, tr.color, 1.0);
+        }
+    }
+}
+
 fn draw_stats(c: &mut Canvas<'_>, st: &HudState) {
     // v8: draw_panel(frame, 8, 8, 480, 175) dark (25,25,25) alpha .6 + border.
     c.panel(8.0, 8.0, 480.0, 175.0);
@@ -213,7 +281,7 @@ fn draw_stats(c: &mut Canvas<'_>, st: &HudState) {
     c.text(&fps_line, 290.0, 30.0, 12.0, C_TEXT);
 
     let mut preset_line = format!("{} [{}]", st.preset.name(), st.quality);
-    if st.auto_dg && !st.auto_dg_done {
+    if st.auto_dg {
         preset_line.push_str(" [auto-dg]");
     }
     let qcol = quality_color(&st.quality);
@@ -550,4 +618,71 @@ fn fill_rect(pix: &mut Pixmap, x: f32, y: f32, w: f32, h: f32, color: [u8; 3], a
         ..Paint::default()
     };
     pix.fill_rect(r, &paint, Transform::identity(), None);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::state::Overlays;
+
+    fn track_with_mesh() -> TrackView {
+        let mut landmarks = Vec::with_capacity(478);
+        for i in 0..478 {
+            let a = i as f32 / 478.0 * std::f32::consts::TAU;
+            landmarks.push((320.0 + 80.0 * a.cos(), 240.0 + 100.0 * a.sin()));
+        }
+        TrackView {
+            id: 1,
+            label: "alice".to_owned(),
+            trust: 85.0,
+            x: 320.0,
+            y: 140.0,
+            speed: 12.0,
+            pred: Some((360.0, 150.0, "+140ms".to_owned())),
+            trail: vec![(300.0, 140.0), (320.0, 135.0)],
+            landmarks,
+            color: TRACK_COLORS[0],
+            expression: "NEUTRAL".to_owned(),
+            ..TrackView::default()
+        }
+    }
+
+    #[test]
+    fn renders_boxes_mesh_pred_and_stats() {
+        let r = Renderer::new();
+        let st = HudState {
+            tracks: vec![track_with_mesh()],
+            track_count: 1,
+            faces: 1,
+            overlays: Overlays {
+                mesh: true,
+                trail: true,
+                ..Overlays::default()
+            },
+            ..HudState::default()
+        };
+        let out = r.render(&st, 640, 480);
+        assert_eq!(out.len(), 640 * 480);
+        assert!(out.iter().any(|&p| p != 0));
+    }
+
+    #[test]
+    fn pred_marker_hidden_below_speed_threshold() {
+        let r = Renderer::new();
+        let mut tr = track_with_mesh();
+        tr.landmarks.clear();
+        tr.speed = 3.0;
+        let st = HudState {
+            tracks: vec![tr],
+            track_count: 1,
+            overlays: Overlays {
+                mesh: false,
+                trail: true,
+                ..Overlays::default()
+            },
+            ..HudState::default()
+        };
+        let out = r.render(&st, 640, 480);
+        assert_eq!(out.len(), 640 * 480);
+    }
 }

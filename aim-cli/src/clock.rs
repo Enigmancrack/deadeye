@@ -53,16 +53,6 @@ pub fn hms() -> String {
     format!("{:02}:{:02}:{:02}", t.hour, t.minute, t.second)
 }
 
-/// `YYYYMMDD_HHMMSS` for log filenames and snapshots.
-#[must_use]
-pub fn stamp() -> String {
-    let t = utc_now();
-    format!(
-        "{:04}{:02}{:02}_{:02}{:02}{:02}",
-        t.year, t.month, t.day, t.hour, t.minute, t.second
-    )
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

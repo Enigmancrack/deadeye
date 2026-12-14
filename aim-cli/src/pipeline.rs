@@ -1,96 +1,93 @@
-//! Live pipeline: V4L2 capture -> MediaPipe detection -> terminal status line,
-//! CSV log and the optional 60 Hz HUD window (runtime display check).
+//! Live session pipeline: capture thread -> FrameRing -> main tracking loop
+//! (`aim-app` Session: detect, track, identity/PAD workers, CSV logger, v8
+//! terminal line) -> 60 Hz HUD thread fed from the published snapshot.
 
-use std::collections::VecDeque;
-use std::io::Write;
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{mpsc, Arc, Mutex};
+use std::thread;
 use std::time::{Duration, Instant};
 
+use aim_app::{Session, SessionConfig};
 use aim_capture::{Camera, CameraConfig, FrameRing};
-use aim_core::{Cfg, FpsMeter, Preset, Stopwatch};
-use aim_hud::{apply_overlay_toggle, publish, shared_state, HudEvent, HudHandle};
+use aim_core::{Cfg, Preset};
+use aim_hud::{publish, shared_state, HudHandle};
+use aim_vision::Bgr;
 
-use crate::clock;
-use crate::engine::{Detection, Engine};
-use crate::hudwire;
-use crate::logger::CsvLogger;
-use crate::status::{format_status, StatusSample, StatusThrottle};
-
-fn emit_status(line: &str) {
-    println!("{line}");
-    let _ = std::io::stdout().flush();
+struct LatestFrame {
+    seq: u64,
+    data: Arc<Vec<u8>>,
+    width: u32,
+    height: u32,
 }
 
-fn switch_preset(engine: &mut Engine, p: Preset, hud_work: &mut aim_hud::HudState) -> bool {
-    if engine.cfg.preset() == Some(p) {
-        return false;
-    }
-    println!("[preset] {} - rebuild...", p.name());
-    match engine.set_preset(p) {
-        Ok(()) => {
-            hudwire::sync_preset(hud_work, engine);
-            println!("[preset] ready");
-            true
+struct CaptureShared {
+    latest: Mutex<Option<LatestFrame>>,
+    error: Mutex<Option<String>>,
+    stop: AtomicBool,
+}
+
+fn spawn_capture(cfg: Cfg, shared: Arc<CaptureShared>) -> Result<thread::JoinHandle<()>, String> {
+    let (ready_tx, ready_rx) = mpsc::sync_channel::<Result<(), String>>(1);
+    let handle = thread::Builder::new()
+        .name("aim-capture".to_owned())
+        .spawn(move || {
+            let camera = match Camera::open(&CameraConfig::from_cfg(&cfg)) {
+                Ok(c) => c,
+                Err(e) => {
+                    let _ = ready_tx.send(Err(format!("camera {}: {e}", cfg.camera_idx)));
+                    return;
+                }
+            };
+            let mut session = match camera.session() {
+                Ok(s) => s,
+                Err(e) => {
+                    let _ = ready_tx.send(Err(format!("camera stream: {e}")));
+                    return;
+                }
+            };
+            let mut ring = FrameRing::for_capture(&cfg);
+            if ready_tx.send(Ok(())).is_err() {
+                return;
+            }
+            while !shared.stop.load(Ordering::Relaxed) {
+                let seq = match session.grab_into(&mut ring) {
+                    Ok(s) => s,
+                    Err(e) => {
+                        if let Ok(mut g) = shared.error.lock() {
+                            *g = Some(format!("grab: {e}"));
+                        }
+                        break;
+                    }
+                };
+                if let Some(frame) = ring.latest() {
+                    if let Some(bgr) = frame.as_bgr() {
+                        let meta = frame.meta();
+                        let item = LatestFrame {
+                            seq,
+                            data: Arc::new(bgr.to_vec()),
+                            width: meta.width,
+                            height: meta.height,
+                        };
+                        if let Ok(mut g) = shared.latest.lock() {
+                            *g = Some(item);
+                        }
+                    }
+                }
+                ring.mark_consumed(seq);
+            }
+        })
+        .map_err(|e| format!("capture thread: {e}"))?;
+    match ready_rx.recv() {
+        Ok(Ok(())) => Ok(handle),
+        Ok(Err(msg)) => {
+            let _ = handle.join();
+            Err(msg)
         }
-        Err(e) => {
-            println!("[preset] rebuild failed: {e}");
-            false
+        Err(_) => {
+            let _ = handle.join();
+            Err("capture thread exited during init".to_owned())
         }
-    }
-}
-
-fn csv_row(elapsed: f64, det: &Detection) -> String {
-    let (pitch, yaw, roll) = det
-        .first
-        .as_ref()
-        .map_or((0.0, 0.0, 0.0), |f| (f.pitch, f.yaw, f.roll));
-    let fields: [String; 24] = [
-        format!("{elapsed:.3}"),
-        "1".to_owned(),
-        String::new(),
-        "0".to_owned(),
-        format!("{pitch:.2}"),
-        format!("{yaw:.2}"),
-        format!("{roll:.2}"),
-        "0.00".to_owned(),
-        "0.00".to_owned(),
-        String::new(),
-        "0.00".to_owned(),
-        "0".to_owned(),
-        "0".to_owned(),
-        "0".to_owned(),
-        "0.00".to_owned(),
-        "0.00".to_owned(),
-        String::new(),
-        String::new(),
-        String::new(),
-        "0".to_owned(),
-        "0".to_owned(),
-        "0".to_owned(),
-        "0".to_owned(),
-        "0".to_owned(),
-    ];
-    fields.join(",")
-}
-
-fn save_snapshot(bgr: &[u8], w: u32, h: u32) -> std::io::Result<PathBuf> {
-    let path = PathBuf::from(format!("snap_{}.ppm", clock::stamp()));
-    let mut out = Vec::with_capacity(bgr.len() + 32);
-    out.extend_from_slice(format!("P6\n{w} {h}\n255\n").as_bytes());
-    for px in bgr.chunks_exact(3) {
-        out.push(px[2]);
-        out.push(px[1]);
-        out.push(px[0]);
-    }
-    std::fs::write(&path, out)?;
-    Ok(path)
-}
-
-fn enroll_no_embedding(label: Option<&str>) {
-    match label {
-        Some(lab) => println!("[id] enroll: zatim bez embeddingu, zkus znovu ({lab})"),
-        None => println!("[id] enroll: zatim bez embeddingu, zkus znovu"),
     }
 }
 
@@ -104,42 +101,43 @@ pub fn run(
     log_requested: bool,
     enroll: Option<String>,
 ) -> i32 {
-    let camera = match Camera::open(&CameraConfig::from_cfg(&cfg)) {
-        Ok(c) => c,
-        Err(e) => {
-            eprintln!("[aim] camera {}: {e}", cfg.camera_idx);
-            return 3;
-        }
-    };
-    let neg = camera.negotiated();
-    let mut session = match camera.session() {
+    let preset = cfg.preset().unwrap_or(Preset::Fortress);
+    let mut sc = SessionConfig::for_preset(preset);
+    sc.cfg = cfg;
+    sc.preset = preset;
+    sc.model_path = Some(model);
+    sc.pending_enroll = enroll;
+    let mut session = match Session::new(sc) {
         Ok(s) => s,
         Err(e) => {
-            eprintln!("[aim] camera stream: {e}");
-            return 3;
-        }
-    };
-    let mut ring = FrameRing::for_capture(&cfg);
-
-    let mut engine = match Engine::new(cfg, model) {
-        Ok(e) => e,
-        Err(e) => {
-            eprintln!("[aim] engine: {e}");
+            eprintln!("[aim] session: {e}");
             return 2;
         }
     };
 
     let log_on = log_requested || std::env::var("AIM_AUTOLOG").is_ok_and(|v| v == "1");
-    let mut logger = CsvLogger::new("logs");
     if log_on {
-        if let Err(e) = logger.start() {
+        if let Err(e) = session.logger.start() {
             eprintln!("[log] nelze otevrit: {e}");
         }
     }
 
     let state = shared_state();
-    let mut hud_work = hudwire::base_hud_state(&engine.cfg, &engine, logger.is_active());
-    publish(&state, hud_work.clone());
+    publish(&state, session.snapshot_with_pixels(None));
+
+    let shared = Arc::new(CaptureShared {
+        latest: Mutex::new(None),
+        error: Mutex::new(None),
+        stop: AtomicBool::new(false),
+    });
+    let capture = match spawn_capture(cfg, Arc::clone(&shared)) {
+        Ok(h) => h,
+        Err(msg) => {
+            eprintln!("[aim] {msg}");
+            session.logger.stop();
+            return 3;
+        }
+    };
 
     // Runtime display check: never touch minifb/X11 in headless or without DISPLAY.
     let mut hud: Option<HudHandle> = if headless {
@@ -150,8 +148,8 @@ pub fn run(
     } else {
         match aim_hud::spawn(
             aim_hud::HUD_TITLE,
-            neg.width as usize,
-            neg.height as usize,
+            cfg.cap_w as usize,
+            cfg.cap_h as usize,
             Arc::clone(&state),
         ) {
             Ok(h) => Some(h),
@@ -168,21 +166,7 @@ pub fn run(
     } else {
         None
     };
-    let mut frame_idx = 0_u64;
-    let mut ts_ms = 100_i64;
-    let mut fps_meter = FpsMeter::new();
-    let mut sw = Stopwatch::start();
-    let mut throttle = StatusThrottle::new();
-    let mut trail: VecDeque<(f32, f32)> = VecDeque::new();
-    let mut frozen = false;
-    let mut pending_enroll = enroll;
-    let mut auto_dg_done = false;
-    let mut last_fps;
-    let mut last_ema;
-    let mut last_latency_ms;
-    let mut last_det: Option<Detection>;
-    let mut last_bgr: Vec<u8>;
-    let mut last_dims: (u32, u32);
+    let mut last_seq: Option<u64> = None;
     let mut quitting = false;
 
     loop {
@@ -191,165 +175,66 @@ pub fn run(
                 break;
             }
         }
-        let seq = match session.grab_into(&mut ring) {
-            Ok(s) => s,
-            Err(e) => {
-                eprintln!("[aim] grab: {e}");
-                break;
-            }
-        };
-        let (bgr, fw, fh) = {
-            let Some(frame) = ring.latest() else {
-                continue;
-            };
-            let meta = frame.meta();
-            let Some(data) = frame.as_bgr() else {
-                ring.mark_consumed(seq);
-                continue;
-            };
-            (data.to_vec(), meta.width, meta.height)
-        };
-        ring.mark_consumed(seq);
-
-        sw.restart();
-        let det = match engine.detect_bgr(&bgr, fw, fh, ts_ms) {
-            Ok(d) => d,
-            Err(e) => {
-                eprintln!("[aim] detect: {e}");
-                break;
-            }
-        };
-        last_latency_ms = sw.elapsed_ms();
-        ts_ms = ts_ms.max(0) + 33;
-        frame_idx += 1;
-        let elapsed = t0.elapsed().as_secs_f64();
-        last_fps = fps_meter.tick(elapsed);
-        let dt_s = if last_fps > 0.0 { 1.0 / last_fps } else { 0.0 };
-        engine.quality.update(last_fps, dt_s);
-        last_ema = engine.quality.fps_ema;
-        last_bgr = bgr;
-        last_dims = (fw, fh);
-
-        if let Some(label) = pending_enroll.take() {
-            enroll_no_embedding(Some(&label));
-        }
-        // v8 auto-downgrade: FORTRESS -> QUALITY after 8 s when fps_ema < 10.
-        if !auto_dg_done
-            && engine.cfg.preset() == Some(Preset::Fortress)
-            && elapsed > 8.0
-            && engine.quality.fps_ema < 10.0
-        {
-            auto_dg_done = true;
-            hud_work.auto_dg = true;
-            println!(
-                "[auto] FORTRESS -> QUALITY (fps_ema {:.1})",
-                engine.quality.fps_ema
-            );
-            if switch_preset(&mut engine, Preset::Quality, &mut hud_work) {
-                hud_work.auto_dg = true;
-                hud_work.auto_dg_done = true;
-            }
-        }
-        last_det = Some(det);
-
+        let now = t0.elapsed().as_secs_f64();
         if let Some(h) = hud.as_ref() {
             while let Ok(ev) = h.events.try_recv() {
-                match ev {
-                    HudEvent::Quit => {
-                        quitting = true;
-                    }
-                    HudEvent::Preset(p) => {
-                        switch_preset(&mut engine, p, &mut hud_work);
-                    }
-                    HudEvent::ToggleLog => {
-                        logger.toggle();
-                        hud_work.log_on = logger.is_active();
-                    }
-                    HudEvent::Help => {
-                        hud_work.help_until = Some(Instant::now() + Duration::from_secs(6));
-                    }
-                    HudEvent::Calibrate => {
-                        println!("[calib] kalibrace obrazovky neni v wave 1");
-                    }
-                    HudEvent::Freeze => {
-                        frozen = !frozen;
-                        println!("[freeze] {}", if frozen { "on" } else { "off" });
-                    }
-                    HudEvent::Enroll => enroll_no_embedding(None),
-                    HudEvent::Liveness => println!("[liveness] vyzva neni v wave 1"),
-                    HudEvent::Reset => {
-                        trail.clear();
-                        println!("[reset]");
-                    }
-                    HudEvent::Snapshot => {
-                        match save_snapshot(&last_bgr, last_dims.0, last_dims.1) {
-                            Ok(p) => println!("[snap] {}", p.display()),
-                            Err(e) => eprintln!("[snap] {e}"),
-                        }
-                    }
-                    other => {
-                        apply_overlay_toggle(&mut hud_work.overlays, other);
-                    }
+                if !session.handle_event(ev, now) {
+                    quitting = true;
                 }
             }
         }
         if quitting {
             break;
         }
-
-        if logger.is_active() {
-            if let Some(det) = last_det.as_ref() {
-                if det.faces > 0 {
-                    logger.write_row(&csv_row(elapsed, det));
+        if let Ok(mut g) = shared.error.lock() {
+            if let Some(e) = g.take() {
+                eprintln!("[aim] {e}");
+                break;
+            }
+        }
+        let item = {
+            let mut g = shared.latest.lock().unwrap_or_else(|p| p.into_inner());
+            match g.take() {
+                Some(it) if Some(it.seq) != last_seq => {
+                    last_seq = Some(it.seq);
+                    Some(it)
+                }
+                other => {
+                    *g = other;
+                    None
                 }
             }
-            logger.flush();
-        }
-
-        if hud.is_some() {
-            if !frozen {
-                hudwire::sync_preset(&mut hud_work, &engine);
-                hudwire::sync_counters(&mut hud_work, &engine, last_fps);
-                if let Some(det) = last_det.as_ref() {
-                    hudwire::apply_detection(&mut hud_work, &engine.cfg, det, &mut trail);
-                }
+        };
+        let Some(item) = item else {
+            thread::sleep(Duration::from_millis(1));
+            continue;
+        };
+        let frame: Arc<Bgr> = match Bgr::from_vec(
+            item.width as usize,
+            item.height as usize,
+            item.data.as_ref().clone(),
+        ) {
+            Ok(b) => Arc::new(b),
+            Err(e) => {
+                eprintln!("[aim] frame: {e}");
+                continue;
             }
-            hudwire::set_frame(
-                &mut hud_work,
-                Arc::new(last_bgr.clone()),
-                last_dims.0,
-                last_dims.1,
-            );
-            publish(&state, hud_work.clone());
-        }
-
-        if throttle.due(elapsed) {
-            if let Some(det) = last_det.as_ref() {
-                let (faces, pitch, yaw, roll) = match det.first.as_ref() {
-                    Some(f) => (det.faces, f.pitch, f.yaw, f.roll),
-                    None => (0, 0.0, 0.0, 0.0),
-                };
-                let sample = StatusSample {
-                    elapsed_s: elapsed,
-                    frame: frame_idx,
-                    fps: last_fps,
-                    fps_ema: last_ema,
-                    latency_ms: last_latency_ms,
-                    preset: engine.cfg.preset().unwrap_or(Preset::Fortress).name(),
-                    faces,
-                    pitch,
-                    yaw,
-                    roll,
-                };
-                emit_status(&format_status(&sample));
-            }
-        }
+        };
+        let now = t0.elapsed().as_secs_f64();
+        let _ = session.process_frame(&frame, now);
+        publish(
+            &state,
+            session.snapshot_with_pixels(Some(Arc::clone(&item.data))),
+        );
     }
 
+    shared.stop.store(true, Ordering::Relaxed);
+    let _ = capture.join();
     if let Some(h) = hud.take() {
         h.close();
     }
-    logger.stop();
+    let _ = session.flush_workers(Duration::from_secs(2));
+    session.logger.stop();
     println!("[aim] cistě ukončeno");
     0
 }

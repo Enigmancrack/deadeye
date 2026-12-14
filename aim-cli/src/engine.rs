@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use aim_core::{Cfg, Preset, QualityManager};
 use aim_mp::{FaceLandmarker, FaceLandmarkerOptions, MpApi, MpImage};
-use aim_vision::{bgr_to_rgb, euler_from_matrix, resize, Image, Interp, Mat3};
+use aim_vision::{euler_from_matrix, Mat3};
 
 /// Owned subset of the first MediaPipe face needed by HUD/status/CSV.
 #[derive(Debug, Clone, Default)]
@@ -110,28 +110,6 @@ impl Engine {
             .detect_for_video(&img, ts_ms)
             .map_err(|e| e.to_string())?;
         Ok(extract(result))
-    }
-
-    /// Detect on a camera BGR8 frame: INTER_AREA resize to proc size, BGR->RGB.
-    pub fn detect_bgr(
-        &mut self,
-        bgr: &[u8],
-        width: u32,
-        height: u32,
-        ts_ms: i64,
-    ) -> Result<Detection, String> {
-        let (w, h) = (width as usize, height as usize);
-        if w == 0 || h == 0 || bgr.len() != w * h * 3 {
-            return Err(format!(
-                "bgr buffer mismatch: {} bytes for {width}x{height}",
-                bgr.len()
-            ));
-        }
-        let src = Image::<3>::from_vec(w, h, bgr.to_vec()).map_err(|e| e.to_string())?;
-        let (pw, ph) = (self.cfg.proc_w as usize, self.cfg.proc_h as usize);
-        let scaled = resize(&src, pw, ph, Interp::Area);
-        let rgb = bgr_to_rgb(&scaled);
-        self.detect_rgb(rgb.as_slice(), pw, ph, ts_ms)
     }
 }
 

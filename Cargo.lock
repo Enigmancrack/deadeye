@@ -18,6 +18,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "aim-app"
+version = "0.1.0"
+dependencies = [
+ "aim-core",
+ "aim-hud",
+ "aim-id",
+ "aim-live",
+ "aim-mp",
+ "aim-vision",
+ "libc",
+]
+
+[[package]]
 name = "aim-capture"
 version = "0.1.0"
 dependencies = [
@@ -30,12 +43,15 @@ dependencies = [
 name = "aim-cli"
 version = "0.1.0"
 dependencies = [
+ "aim-app",
  "aim-capture",
  "aim-core",
  "aim-hud",
  "aim-mp",
  "aim-vision",
  "clap",
+ "flate2",
+ "serde_json",
 ]
 
 [[package]]

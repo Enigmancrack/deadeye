@@ -9,6 +9,7 @@ members = [
     "aim-cli",
     "aim-id",
     "aim-live",
+    "aim-app",
 ]
 # Pre-existing FFI spike: not part of the workspace, owned by the wave-0 work.
 exclude = ["spike-ffi"]

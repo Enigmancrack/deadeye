@@ -1,15 +1,27 @@
 //! clap CLI definition and preset resolution (v8-compatible flag names).
 
+use std::path::PathBuf;
+
 use aim_core::{Cfg, Preset};
-use clap::Parser;
+use clap::{Parser, Subcommand};
 
 /// aim-rs — HEADPOSE FORTRESS v8.0 port
 #[derive(Debug, Parser)]
-#[command(name = "aim", version, about, long_about = None)]
+#[command(
+    name = "aim",
+    version,
+    about,
+    long_about = None,
+    subcommand_precedence_over_arg = true
+)]
 pub struct Cli {
     /// Start preset: fast | bal | qual | fort (or full FAST/BALANCED/QUALITY/FORTRESS)
     #[arg(value_name = "PRESET")]
     pub preset_pos: Option<String>,
+
+    /// Optional non-camera subcommand
+    #[command(subcommand)]
+    pub command: Option<Command>,
 
     /// Explicit start preset (overrides the positional preset)
     #[arg(long, value_name = "PRESET")]
@@ -50,6 +62,26 @@ pub struct Cli {
     /// Run the synthetic-face selftest (timed when --duration > 0)
     #[arg(long)]
     pub selftest: bool,
+}
+
+/// Deterministic non-camera subcommands.
+#[derive(Debug, Subcommand)]
+pub enum Command {
+    /// Run one fixture frame through resize -> detect -> track -> PAD/ArcFace
+    Replay {
+        /// Path to a 640x480 BGR gzip fixture (e.g. fixtures/f00.bgr.gz)
+        #[arg(value_name = "FIXTURE")]
+        fixture: PathBuf,
+        /// Print the full state as one JSON object
+        #[arg(long)]
+        json: bool,
+    },
+    /// Benchmark the full pipeline on fixture f00 and print latency percentiles
+    BenchReplay {
+        /// Number of measured frames
+        #[arg(long, value_name = "N", default_value_t = 100)]
+        frames: usize,
+    },
 }
 
 /// Resolve the start preset: `--preset` > positional > `AIM_START_PRESET` > fort.
@@ -112,11 +144,34 @@ mod tests {
         assert!(cli.headless && cli.log && cli.probe && cli.selftest);
         assert_eq!(cli.enroll.as_deref(), Some("alice"));
         assert_eq!(resolve_preset(&cli), Preset::Fast);
+        assert!(cli.command.is_none());
     }
 
     #[test]
     fn explicit_preset_wins() {
         let cli = Cli::try_parse_from(["aim", "fast", "--preset", "quality"]).expect("parse");
         assert_eq!(resolve_preset(&cli), Preset::Quality);
+    }
+
+    #[test]
+    fn parses_replay_subcommand() {
+        let cli =
+            Cli::try_parse_from(["aim", "replay", "fixtures/f00.bgr.gz", "--json"]).expect("parse");
+        match cli.command {
+            Some(Command::Replay { fixture, json }) => {
+                assert_eq!(fixture, PathBuf::from("fixtures/f00.bgr.gz"));
+                assert!(json);
+            }
+            other => panic!("unexpected command: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn parses_bench_replay_subcommand() {
+        let cli = Cli::try_parse_from(["aim", "bench-replay", "--frames", "200"]).expect("parse");
+        match cli.command {
+            Some(Command::BenchReplay { frames }) => assert_eq!(frames, 200),
+            other => panic!("unexpected command: {other:?}"),
+        }
     }
 }

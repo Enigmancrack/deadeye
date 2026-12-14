@@ -1,0 +1,19 @@
+[package]
+name = "aim-app"
+description = "aim-rs session integration: FaceTrack and Session pipeline (v8 port)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+aim-core.workspace = true
+aim-hud = { path = "../aim-hud" }
+aim-id = { path = "../aim-id" }
+aim-live = { path = "../aim-live" }
+aim-mp = { path = "../aim-mp" }
+aim-vision = { path = "../aim-vision" }
+libc = "0.2"
+
+[lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
