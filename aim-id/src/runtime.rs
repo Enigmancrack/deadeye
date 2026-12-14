@@ -1,12 +1,14 @@
 //! ONNX Runtime dynamic loading and model path resolution.
 //!
 //! `ort` is compiled with `load-dynamic` (no link-time dependency on onnxruntime).
-//! The shared library is loaded once per process from `ORT_DYLIB_PATH`; if that
-//! variable is unset/empty we fall back to the verified system library
-//! `/usr/lib/x86_64-linux-gnu/libonnxruntime.so.1.23.2`.
+//! A non-empty `ORT_DYLIB_PATH` is authoritative: if that path is missing or fails
+//! to load, initialization returns `IdError::Ort` naming the path and cause and
+//! never falls back to a system library. Only when `ORT_DYLIB_PATH` is unset or
+//! empty do we try the verified system library
+//! `/usr/lib/x86_64-linux-gnu/libonnxruntime.so.1.23.2` (and its soname links).
 
 use std::path::{Path, PathBuf};
-use std::sync::OnceLock;
+use std::sync::{Mutex, OnceLock};
 
 use ort::environment::Environment;
 
@@ -15,25 +17,39 @@ use crate::{IdError, IdResult};
 /// Verified system ONNX Runtime 1.23.2 shared library on Kali.
 pub const DEFAULT_ORT_LIB_PATH: &str = "/usr/lib/x86_64-linux-gnu/libonnxruntime.so.1.23.2";
 
-static ENVIRONMENT: OnceLock<Result<Environment, String>> = OnceLock::new();
+const FALLBACK_ORT_LIB_PATHS: [&str; 3] = [
+    DEFAULT_ORT_LIB_PATH,
+    "/usr/lib/x86_64-linux-gnu/libonnxruntime.so.1",
+    "/usr/lib/x86_64-linux-gnu/libonnxruntime.so",
+];
 
-fn init_environment() -> Result<Environment, String> {
-    let mut candidates: Vec<PathBuf> = Vec::new();
-    if let Some(p) = std::env::var_os("ORT_DYLIB_PATH") {
-        if !p.is_empty() {
-            candidates.push(PathBuf::from(p));
-        }
+/// Only a successfully built environment is cached, so a failed init can be retried.
+static ENVIRONMENT: OnceLock<Environment> = OnceLock::new();
+/// Serializes initialization so ORT's one-Environment-per-process rule holds even
+/// when several threads race on the first successful init.
+static ENVIRONMENT_INIT: Mutex<()> = Mutex::new(());
+
+/// Choose the candidate shared libraries.
+///
+/// A non-empty `ORT_DYLIB_PATH` produces exactly that path (strict, no fallback).
+/// An unset or empty override falls back to existing system library paths.
+fn candidate_paths(override_path: Option<&Path>) -> Vec<PathBuf> {
+    if let Some(p) = override_path.filter(|p| !p.as_os_str().is_empty()) {
+        return vec![p.to_path_buf()];
     }
-    for fallback in [
-        DEFAULT_ORT_LIB_PATH,
-        "/usr/lib/x86_64-linux-gnu/libonnxruntime.so.1",
-        "/usr/lib/x86_64-linux-gnu/libonnxruntime.so",
-    ] {
+    let mut candidates: Vec<PathBuf> = Vec::new();
+    for fallback in FALLBACK_ORT_LIB_PATHS {
         let p = PathBuf::from(fallback);
-        if p.exists() && !candidates.iter().any(|c| c == &p) {
+        if p.exists() && !candidates.contains(&p) {
             candidates.push(p);
         }
     }
+    candidates
+}
+
+fn init_environment() -> Result<Environment, String> {
+    let override_path = std::env::var_os("ORT_DYLIB_PATH").map(PathBuf::from);
+    let candidates = candidate_paths(override_path.as_deref());
     if candidates.is_empty() {
         return Err(format!(
             "no ONNX Runtime shared library: set ORT_DYLIB_PATH or install {DEFAULT_ORT_LIB_PATH}"
@@ -59,14 +75,31 @@ fn init_environment() -> Result<Environment, String> {
 
 /// Process-wide ONNX Runtime environment (one per process, as required by ORT).
 ///
+/// Successful initialization is cached for the process lifetime. A failed call
+/// returns `Err` without caching the failure, so a later call may retry (for
+/// example after the library appears on disk). Concurrent calls are serialized.
+///
 /// # Errors
 /// If the dynamic library cannot be loaded or the environment cannot be built.
 pub fn environment() -> IdResult<&'static Environment> {
-    let slot = ENVIRONMENT.get_or_init(init_environment);
-    match slot {
-        Ok(env) => Ok(env),
-        Err(msg) => Err(IdError::Ort(msg.clone())),
+    if let Some(env) = ENVIRONMENT.get() {
+        return Ok(env);
     }
+    let _guard = ENVIRONMENT_INIT
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    if let Some(env) = ENVIRONMENT.get() {
+        return Ok(env);
+    }
+    let env = init_environment().map_err(IdError::Ort)?;
+    if ENVIRONMENT.set(env).is_err() {
+        return Err(IdError::Ort(
+            "ONNX Runtime environment initialized concurrently".into(),
+        ));
+    }
+    ENVIRONMENT
+        .get()
+        .ok_or_else(|| IdError::Ort("ONNX Runtime environment missing after init".into()))
 }
 
 fn first_existing(candidates: &[PathBuf]) -> Option<PathBuf> {
@@ -159,5 +192,28 @@ mod tests {
             first_existing(&[PathBuf::from("/nonexistent/y"), p.clone()]),
             Some(p)
         );
+    }
+
+    #[test]
+    fn candidate_paths_non_empty_override_is_strict() {
+        let missing = Path::new("/nonexistent/custom/libonnxruntime.so");
+        assert_eq!(candidate_paths(Some(missing)), vec![missing.to_path_buf()]);
+        // Even an existing non-default override must be the only candidate.
+        let existing = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("Cargo.toml");
+        assert_eq!(candidate_paths(Some(&existing)), vec![existing]);
+    }
+
+    #[test]
+    fn candidate_paths_empty_or_unset_uses_system_fallbacks() {
+        let unset = candidate_paths(None);
+        let empty = candidate_paths(Some(Path::new("")));
+        assert_eq!(empty, unset);
+        assert!(unset.iter().all(|p| p.exists()));
+        assert!(unset
+            .iter()
+            .all(|p| FALLBACK_ORT_LIB_PATHS.iter().any(|f| Path::new(f) == p)));
+        if Path::new(DEFAULT_ORT_LIB_PATH).exists() {
+            assert_eq!(unset.first(), Some(&PathBuf::from(DEFAULT_ORT_LIB_PATH)));
+        }
     }
 }

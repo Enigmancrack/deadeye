@@ -27,6 +27,7 @@ pub const ALIGN_SRC_IDX: [usize; 5] = ARCFACE_SRC_IDX;
 pub const ALIGN_DST_5PT: [[f32; 2]; 5] = ARCFACE_DST_5PT;
 
 /// Number of intra-op threads for the fp32 ArcFace session (measured optimum).
+// Deliberate deviation from v8's 2 threads: 4 is the measured optimum on the target i5-8350U (fp32, never quantised).
 pub const ARCFACE_INTRA_THREADS: usize = 4;
 
 /// Estimate the 4-DoF similarity matrix mapping the 5 ArcFace landmarks to the

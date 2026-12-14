@@ -1,9 +1,10 @@
 //! Dedicated-thread ArcFace worker.
 //!
-//! ArcFace takes ~42 ms p50 on the target laptop, so it must never run on the
-//! MediaPipe detect thread. [`FaceEmbedderWorker`] owns the ONNX session on its
-//! own thread (`aim-id-arcface`), receives requests through a latest-wins slot
-//! and exposes a non-blocking `submit` / `try_recv` interface:
+//! ArcFace (fp32, never quantised, 4 intra-op threads = measured optimum) takes
+//! ~42 ms p50 on the target laptop, so it must never run on the MediaPipe detect
+//! thread. [`FaceEmbedderWorker`] owns the ONNX session on its own thread
+//! (`aim-id-arcface`), receives requests through a latest-wins slot and exposes a
+//! non-blocking `submit` / `try_recv` interface:
 //!
 //! * `submit` never blocks on inference; if a request is still pending it is
 //!   replaced and dropped (stale-frame tolerant, the caller only wants the
