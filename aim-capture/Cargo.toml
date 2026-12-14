@@ -1,0 +1,18 @@
+[package]
+name = "aim-capture"
+description = "aim-rs capture: V4L2 MMAP ring + YUYV/MJPG to RGB8/BGR8 kernels"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+aim-core.workspace = true
+# Pure-Rust JPEG decoder for the MJPG pixel format (no OpenCV, no C toolchain).
+zune-jpeg = "0.5.15"
+# V4L2 MMAP backend; optional so `--no-default-features` builds stay hardware-free.
+v4l = { version = "0.14", optional = true }
+
+[features]
+default = ["camera"]
+camera = ["dep:v4l"]

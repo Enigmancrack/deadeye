@@ -1,0 +1,27 @@
+[workspace]
+resolver = "2"
+members = [
+    "aim-core",
+    "aim-capture",
+    "aim-mp",
+    "aim-vision",
+    "aim-hud",
+    "aim-cli",
+]
+# Pre-existing FFI spike: not part of the workspace, owned by the wave-0 work.
+exclude = ["spike-ffi"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.85"
+license = "MIT"
+
+[workspace.dependencies]
+aim-core = { path = "aim-core" }
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+panic = "abort"

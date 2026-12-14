@@ -1,0 +1,10 @@
+{
+  "proc_w": 320,
+  "proc_h": 240,
+  "frames": 6,
+  "task": "/home/enigma/projekty/aim-rs/models/face_landmarker.task",
+  "mediapipe": "1.0.1",
+  "opencv": "5.0.0",
+  "numpy": "2.5.3",
+  "note": "landmarks normalized to the input image; multiply by w/h for pixels"
+}

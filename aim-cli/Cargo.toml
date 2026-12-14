@@ -1,0 +1,22 @@
+[package]
+name = "aim-cli"
+description = "aim-rs binary: clap flags, presets, hotkeys, headless terminal status line"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "aim"
+path = "src/main.rs"
+
+[dependencies]
+aim-core.workspace = true
+aim-capture = { path = "../aim-capture" }
+aim-mp = { path = "../aim-mp" }
+aim-vision = { path = "../aim-vision" }
+aim-hud = { path = "../aim-hud" }
+clap = { version = "4", features = ["derive"] }
+
+[lints.rust]
+unsafe_code = "forbid"

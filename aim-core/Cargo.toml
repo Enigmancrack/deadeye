@@ -1,0 +1,9 @@
+[package]
+name = "aim-core"
+description = "aim-rs core: Cfg/Preset, v8 thresholds, fixed landmark types, timing stats, arena"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]

@@ -1,0 +1,12 @@
+[package]
+name = "aim-vision"
+description = "aim-rs vision kernels: resize, cvtColor, Canny, contours, homography, PnP, Kalman"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+
+[lints.rust]
+unsafe_code = "forbid"

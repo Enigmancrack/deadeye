@@ -1,0 +1,6 @@
+{
+  "venvPath": "/home/enigma",
+  "venv": ".aim_venv",
+  "include": ["tools"],
+  "typeCheckingMode": "basic"
+}
