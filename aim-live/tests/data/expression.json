@@ -1,0 +1,397 @@
+{
+  "ExpressionSmoother": {
+    "alpha": 0.3,
+    "inputs": [
+      {
+        "ANGRY": 0.0,
+        "HAPPY": 0.9,
+        "SAD": 0.0,
+        "SURPRISED": 0.0
+      },
+      {
+        "ANGRY": 0.0,
+        "HAPPY": 0.6,
+        "SAD": 0.2,
+        "SURPRISED": 0.1
+      },
+      {
+        "ANGRY": 0.0,
+        "HAPPY": 0.2,
+        "SAD": 0.7,
+        "SURPRISED": 0.0
+      },
+      {
+        "ANGRY": 0.8,
+        "HAPPY": 0.1,
+        "SAD": 0.3,
+        "SURPRISED": 0.0
+      },
+      {
+        "ANGRY": 0.4,
+        "HAPPY": 0.0,
+        "SAD": 0.1,
+        "SURPRISED": 0.9
+      },
+      {
+        "ANGRY": 0.4,
+        "HAPPY": 0.0,
+        "SAD": 0.1,
+        "SURPRISED": 0.0
+      },
+      {
+        "ANGRY": 0.4,
+        "HAPPY": 0.0,
+        "SAD": 0.1,
+        "SURPRISED": 0.0
+      },
+      {
+        "ANGRY": 0.4,
+        "HAPPY": 0.0,
+        "SAD": 0.1,
+        "SURPRISED": 0.0
+      },
+      {
+        "ANGRY": 0.4,
+        "HAPPY": 0.0,
+        "SAD": 0.1,
+        "SURPRISED": 0.0
+      },
+      {
+        "ANGRY": 0.4,
+        "HAPPY": 0.0,
+        "SAD": 0.1,
+        "SURPRISED": 0.0
+      },
+      {
+        "ANGRY": 0.4,
+        "HAPPY": 0.0,
+        "SAD": 0.1,
+        "SURPRISED": 0.0
+      },
+      {
+        "ANGRY": 0.4,
+        "HAPPY": 0.0,
+        "SAD": 0.1,
+        "SURPRISED": 0.0
+      },
+      {
+        "ANGRY": 0.4,
+        "HAPPY": 0.0,
+        "SAD": 0.1,
+        "SURPRISED": 0.0
+      },
+      {
+        "ANGRY": 0.4,
+        "HAPPY": 0.0,
+        "SAD": 0.1,
+        "SURPRISED": 0.0
+      },
+      {
+        "ANGRY": 0.0,
+        "HAPPY": 0.0,
+        "SAD": 0.0,
+        "SURPRISED": 0.0
+      },
+      {
+        "ANGRY": 0.0,
+        "HAPPY": 0.0,
+        "SAD": 0.0,
+        "SURPRISED": 0.0
+      },
+      {
+        "ANGRY": 0.0,
+        "HAPPY": 0.0,
+        "SAD": 0.0,
+        "SURPRISED": 0.0
+      },
+      {
+        "ANGRY": 0.0,
+        "HAPPY": 0.0,
+        "SAD": 0.0,
+        "SURPRISED": 0.0
+      }
+    ],
+    "outputs": [
+      {
+        "label": "HAPPY",
+        "vals": {
+          "ANGRY": 0.0,
+          "HAPPY": 0.9,
+          "SAD": 0.0,
+          "SURPRISED": 0.0
+        }
+      },
+      {
+        "label": "HAPPY",
+        "vals": {
+          "ANGRY": 0.0,
+          "HAPPY": 0.81,
+          "SAD": 0.06,
+          "SURPRISED": 0.03
+        }
+      },
+      {
+        "label": "HAPPY",
+        "vals": {
+          "ANGRY": 0.0,
+          "HAPPY": 0.627,
+          "SAD": 0.252,
+          "SURPRISED": 0.020999999999999998
+        }
+      },
+      {
+        "label": "HAPPY",
+        "vals": {
+          "ANGRY": 0.24,
+          "HAPPY": 0.4689,
+          "SAD": 0.26639999999999997,
+          "SURPRISED": 0.014699999999999998
+        }
+      },
+      {
+        "label": "HAPPY",
+        "vals": {
+          "ANGRY": 0.288,
+          "HAPPY": 0.32822999999999997,
+          "SAD": 0.21647999999999998,
+          "SURPRISED": 0.28029000000000004
+        }
+      },
+      {
+        "label": "ANGRY",
+        "vals": {
+          "ANGRY": 0.3216,
+          "HAPPY": 0.22976099999999997,
+          "SAD": 0.18153599999999998,
+          "SURPRISED": 0.19620300000000002
+        }
+      },
+      {
+        "label": "ANGRY",
+        "vals": {
+          "ANGRY": 0.34512,
+          "HAPPY": 0.16083269999999997,
+          "SAD": 0.15707519999999997,
+          "SURPRISED": 0.1373421
+        }
+      },
+      {
+        "label": "ANGRY",
+        "vals": {
+          "ANGRY": 0.36158399999999996,
+          "HAPPY": 0.11258288999999996,
+          "SAD": 0.13995263999999996,
+          "SURPRISED": 0.09613946999999999
+        }
+      },
+      {
+        "label": "ANGRY",
+        "vals": {
+          "ANGRY": 0.37310879999999996,
+          "HAPPY": 0.07880802299999996,
+          "SAD": 0.12796684799999997,
+          "SURPRISED": 0.06729762899999998
+        }
+      },
+      {
+        "label": "ANGRY",
+        "vals": {
+          "ANGRY": 0.38117615999999993,
+          "HAPPY": 0.05516561609999997,
+          "SAD": 0.11957679359999997,
+          "SURPRISED": 0.04710834029999999
+        }
+      },
+      {
+        "label": "ANGRY",
+        "vals": {
+          "ANGRY": 0.3868233119999999,
+          "HAPPY": 0.03861593126999997,
+          "SAD": 0.11370375551999998,
+          "SURPRISED": 0.03297583820999999
+        }
+      },
+      {
+        "label": "ANGRY",
+        "vals": {
+          "ANGRY": 0.39077631839999993,
+          "HAPPY": 0.02703115188899998,
+          "SAD": 0.10959262886399998,
+          "SURPRISED": 0.023083086746999992
+        }
+      },
+      {
+        "label": "ANGRY",
+        "vals": {
+          "ANGRY": 0.39354342287999994,
+          "HAPPY": 0.018921806322299985,
+          "SAD": 0.10671484020479997,
+          "SURPRISED": 0.016158160722899995
+        }
+      },
+      {
+        "label": "ANGRY",
+        "vals": {
+          "ANGRY": 0.39548039601599994,
+          "HAPPY": 0.013245264425609988,
+          "SAD": 0.10470038814335998,
+          "SURPRISED": 0.011310712506029996
+        }
+      },
+      {
+        "label": "ANGRY",
+        "vals": {
+          "ANGRY": 0.2768362772111999,
+          "HAPPY": 0.009271685097926991,
+          "SAD": 0.07329027170035199,
+          "SURPRISED": 0.007917498754220997
+        }
+      },
+      {
+        "label": "NEUTRAL",
+        "vals": {
+          "ANGRY": 0.19378539404783993,
+          "HAPPY": 0.006490179568548893,
+          "SAD": 0.05130319019024639,
+          "SURPRISED": 0.005542249127954697
+        }
+      },
+      {
+        "label": "NEUTRAL",
+        "vals": {
+          "ANGRY": 0.13564977583348795,
+          "HAPPY": 0.004543125697984225,
+          "SAD": 0.03591223313317247,
+          "SURPRISED": 0.0038795743895682876
+        }
+      },
+      {
+        "label": "NEUTRAL",
+        "vals": {
+          "ANGRY": 0.09495484308344156,
+          "HAPPY": 0.0031801879885889578,
+          "SAD": 0.025138563193220727,
+          "SURPRISED": 0.0027157020726978013
+        }
+      }
+    ],
+    "reset": {
+      "vals_len": 0
+    },
+    "v8_ref": "ExpressionSmoother (lines 1107-1113)"
+  },
+  "expression_scores": {
+    "inputs": [
+      {
+        "blendshapes": {
+          "browDownLeft": 0.010904193855822086,
+          "browDownRight": 0.017353948205709457,
+          "browInnerUp": 0.02574261650443077,
+          "eyeWideLeft": 0.19873331487178802,
+          "eyeWideRight": 0.08725478500127792,
+          "jawOpen": 0.0017608837224543095,
+          "mouthFrownLeft": 0.03714146465063095,
+          "mouthFrownRight": 0.04993385821580887,
+          "mouthPressLeft": 0.01044599898159504,
+          "mouthPressRight": 0.02046293206512928,
+          "mouthSmileLeft": 0.0002953319053631276,
+          "mouthSmileRight": 0.000314934499328956
+        },
+        "name": "f00"
+      },
+      {
+        "blendshapes": {
+          "browDownLeft": 0.05343068018555641,
+          "browDownRight": 0.038490038365125656,
+          "browInnerUp": 0.014819578267633915,
+          "eyeWideLeft": 0.12962348759174347,
+          "eyeWideRight": 0.08005822449922562,
+          "jawOpen": 0.001765076071023941,
+          "mouthFrownLeft": 0.022318508476018906,
+          "mouthFrownRight": 0.03060993365943432,
+          "mouthPressLeft": 0.004491939675062895,
+          "mouthPressRight": 0.03381027653813362,
+          "mouthSmileLeft": 0.0001730505609884858,
+          "mouthSmileRight": 0.0003532663395162672
+        },
+        "name": "f03"
+      },
+      {
+        "blendshapes": {
+          "browDownLeft": 0.006282642483711243,
+          "browDownRight": 0.010245919227600098,
+          "browInnerUp": 0.05789076164364815,
+          "eyeWideLeft": 0.21011300384998322,
+          "eyeWideRight": 0.08233585208654404,
+          "jawOpen": 0.0017886465648189187,
+          "mouthFrownLeft": 0.012930680997669697,
+          "mouthFrownRight": 0.014391307719051838,
+          "mouthPressLeft": 0.004591761622577906,
+          "mouthPressRight": 0.0298344437032938,
+          "mouthSmileLeft": 0.00010660255065886304,
+          "mouthSmileRight": 0.00013816458522342145
+        },
+        "name": "f05"
+      },
+      {
+        "blendshapes": {
+          "jawOpen": 0.2,
+          "mouthSmileLeft": 0.8
+        },
+        "name": "partial_missing_keys"
+      },
+      {
+        "blendshapes": {},
+        "name": "zeros"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "f00",
+        "scores": {
+          "ANGRY": 0.0264926434494555,
+          "HAPPY": 0.0003051332023460418,
+          "SAD": 0.05383470803499222,
+          "SURPRISED": 0.05683251672113935
+        }
+      },
+      {
+        "name": "f03",
+        "scores": {
+          "ANGRY": 0.06128124576061964,
+          "HAPPY": 0.0002631584502523765,
+          "SAD": 0.03239205237478018,
+          "SURPRISED": 0.040475170128047466
+        }
+      },
+      {
+        "name": "f05",
+        "scores": {
+          "ANGRY": 0.022034762986004354,
+          "HAPPY": 0.00012238356794114225,
+          "SAD": 0.036817299015820024,
+          "SURPRISED": 0.06863461205891024
+        }
+      },
+      {
+        "name": "partial_missing_keys",
+        "scores": {
+          "ANGRY": 0.0,
+          "HAPPY": 0.4,
+          "SAD": 0.0,
+          "SURPRISED": 0.06666666666666667
+        }
+      },
+      {
+        "name": "zeros",
+        "scores": {
+          "ANGRY": 0.0,
+          "HAPPY": 0.0,
+          "SAD": 0.0,
+          "SURPRISED": 0.0
+        }
+      }
+    ],
+    "v8_ref": "expression_scores (lines 1100-1105)"
+  }
+}

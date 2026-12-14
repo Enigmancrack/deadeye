@@ -1,0 +1,76 @@
+{
+  "degenerate": {
+    "h": 8,
+    "result": [
+      false,
+      null
+    ],
+    "size": 64,
+    "w": 8
+  },
+  "inputs": {
+    "frame_bins": [
+      "inputs/f03_320x240_bgr.bin",
+      "inputs/f00_320x240_bgr.bin"
+    ],
+    "h": 240,
+    "lm_bins": [
+      "inputs/f03_lm.bin",
+      "inputs/f00_lm.bin"
+    ],
+    "w": 320
+  },
+  "outputs": {
+    "f00_64": {
+      "bbox_xyxy_exclusive": [
+        124,
+        90,
+        220,
+        203
+      ],
+      "expected_file": "expected/face_gray_roi_f00_64.bin",
+      "fixture": "f00",
+      "mean": 124.0625,
+      "sha256": "3774945a8d3d5b6fefd53e745be29cda873878728e02b64b39bafb4446f26602",
+      "shape": [
+        64,
+        64
+      ],
+      "size": 64
+    },
+    "f03_32": {
+      "bbox_xyxy_exclusive": [
+        153,
+        77,
+        252,
+        190
+      ],
+      "expected_file": "expected/face_gray_roi_f03_32.bin",
+      "fixture": "f03",
+      "mean": 122.3681640625,
+      "sha256": "1b79f9b75b896a6d747c478897878937d8d0329ab37bdffa9048b6c0814b5f78",
+      "shape": [
+        32,
+        32
+      ],
+      "size": 32
+    },
+    "f03_64": {
+      "bbox_xyxy_exclusive": [
+        153,
+        77,
+        252,
+        190
+      ],
+      "expected_file": "expected/face_gray_roi_f03_64.bin",
+      "fixture": "f03",
+      "mean": 122.37158203125,
+      "sha256": "5965668335fc62e1b0bbd10fc7d1437b097195d539b5eec7f73feec1d69eb554",
+      "shape": [
+        64,
+        64
+      ],
+      "size": 64
+    }
+  }
+}

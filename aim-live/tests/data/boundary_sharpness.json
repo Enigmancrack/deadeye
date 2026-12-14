@@ -1,0 +1,40 @@
+{
+  "edge_cases": {
+    "empty": 0.0,
+    "tiny_bbox": 0.0
+  },
+  "inputs": {
+    "gray_bins": [
+      "inputs/f00_320x240_gray.bin",
+      "inputs/f03_320x240_gray.bin"
+    ],
+    "h": 240,
+    "lm_bins": [
+      "inputs/f00_lm.bin",
+      "inputs/f03_lm.bin"
+    ],
+    "shape_hw": [
+      240,
+      320
+    ],
+    "tiny_bbox_lmxy": [
+      [
+        0.5,
+        0.5
+      ],
+      [
+        0.51,
+        0.5
+      ],
+      [
+        0.5,
+        0.51
+      ]
+    ],
+    "w": 320
+  },
+  "outputs": {
+    "f00_320x240": 62.47621536254883,
+    "f03_320x240": 57.84018325805664
+  }
+}

@@ -1,0 +1,23 @@
+{
+  "inputs": {
+    "empty": "0x0 uint8",
+    "fixture_gray64_file": "expected/face_gray_roi_f03_64.bin",
+    "flat_128": "64x64 uint8 all 128 (constructed)",
+    "syn_checker_64_file": "inputs/syn_checker_64_gray.bin",
+    "syn_moire_multi20_127_file": "inputs/syn_moire_multi20_127_gray.bin",
+    "syn_moire_multi20_60_file": "inputs/syn_moire_multi20_60_gray.bin",
+    "syn_moire_multi20_formula": "64x64 uint8; sig=sum_{i=0..19} sin(2*pi*(kx*x+ky*y)/64+ph), kx=10+((5i)%12), ky=10+((9i)%11), ph=(29i)%11; sig/=max|sig|; round(128+amp*sig) clip 0..255; amp 60 and 127",
+    "syn_stripes_64_file": "inputs/syn_stripes_64_gray.bin",
+    "too_small_16x16": "16x16 uint8 all 128 (constructed)"
+  },
+  "outputs": {
+    "empty": 0.0,
+    "fixture_f03_gray64": 0.0,
+    "syn_checker_64": 0.0,
+    "syn_flat_128_64": 0.0,
+    "syn_moire_multi20_127": 0.04250705655045426,
+    "syn_moire_multi20_60": 0.015692231384462785,
+    "syn_stripes_64": 0.0,
+    "too_small_16x16": 0.0
+  }
+}

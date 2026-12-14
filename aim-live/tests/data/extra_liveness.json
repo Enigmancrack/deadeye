@@ -1,0 +1,677 @@
+{
+  "blink_sequence": {
+    "checkpoints": [
+      {
+        "blinks": [],
+        "border": 0.0,
+        "closed": 0,
+        "closed_t": 0.0,
+        "debug": "blk 0 ear~0.000 rig -1.00 brd 0.00",
+        "ear_base_len": 1,
+        "flags": [],
+        "frame": 0,
+        "hist_len": 1,
+        "last_blink": 0.0,
+        "last_hist": [
+          0.0,
+          0.49481827656601274,
+          0.01411891279350652,
+          0.19131961703762018
+        ],
+        "now": 0.0
+      },
+      {
+        "blinks": [],
+        "border": 0.5562946875,
+        "closed": 0,
+        "closed_t": 0.0,
+        "debug": "blk 0 ear~0.000 rig -1.00 brd 0.56",
+        "ear_base_len": 30,
+        "flags": [],
+        "frame": 29,
+        "hist_len": 30,
+        "last_blink": 0.0,
+        "last_hist": [
+          0.9666666666666667,
+          0.49481827656601274,
+          0.01411891279350652,
+          0.19131961703762018
+        ],
+        "now": 0.9666666666666667
+      },
+      {
+        "blinks": [],
+        "border": 0.5562946875,
+        "closed": 1,
+        "closed_t": 1.0,
+        "debug": "blk 0 ear~0.138 rig -1.00 brd 0.56",
+        "ear_base_len": 31,
+        "flags": [],
+        "frame": 30,
+        "hist_len": 31,
+        "last_blink": 0.0,
+        "last_hist": [
+          1.0,
+          0.11720453774805882,
+          0.01411891279350652,
+          0.19131961703762018
+        ],
+        "now": 1.0
+      },
+      {
+        "blinks": [],
+        "border": 0.622850484375,
+        "closed": 1,
+        "closed_t": 1.0,
+        "debug": "blk 0 ear~0.326 rig -1.00 brd 0.62",
+        "ear_base_len": 36,
+        "flags": [],
+        "frame": 35,
+        "hist_len": 36,
+        "last_blink": 0.0,
+        "last_hist": [
+          1.1666666666666667,
+          0.11720453774805882,
+          0.01411891279350652,
+          0.19131961703762018
+        ],
+        "now": 1.1666666666666667
+      },
+      {
+        "blinks": [
+          1.2
+        ],
+        "border": 0.622850484375,
+        "closed": 0,
+        "closed_t": 1.0,
+        "debug": "blk 1 ear~0.321 rig -1.00 brd 0.62",
+        "ear_base_len": 37,
+        "flags": [],
+        "frame": 36,
+        "hist_len": 37,
+        "last_blink": 1.2,
+        "last_hist": [
+          1.2,
+          0.49481827656601274,
+          0.01411891279350652,
+          0.19131961703762018
+        ],
+        "now": 1.2
+      },
+      {
+        "blinks": [
+          1.2
+        ],
+        "border": 0.622850484375,
+        "closed": 0,
+        "closed_t": 1.0,
+        "debug": "blk 1 ear~0.316 rig -1.00 brd 0.62",
+        "ear_base_len": 38,
+        "flags": [],
+        "frame": 37,
+        "hist_len": 38,
+        "last_blink": 1.2,
+        "last_hist": [
+          1.2333333333333334,
+          0.49481827656601274,
+          0.01411891279350652,
+          0.19131961703762018
+        ],
+        "now": 1.2333333333333334
+      },
+      {
+        "blinks": [
+          1.2
+        ],
+        "border": 0.67942291171875,
+        "closed": 0,
+        "closed_t": 1.0,
+        "debug": "blk 1 ear~0.285 rig -1.00 brd 0.68",
+        "ear_base_len": 46,
+        "flags": [],
+        "frame": 45,
+        "hist_len": 46,
+        "last_blink": 1.2,
+        "last_hist": [
+          1.5,
+          0.49481827656601274,
+          0.01411891279350652,
+          0.19131961703762018
+        ],
+        "now": 1.5
+      }
+    ],
+    "inputs": {
+      "close_factor": 0.85,
+      "close_frames": [
+        30,
+        31,
+        32,
+        33,
+        34,
+        35
+      ],
+      "close_points": [
+        [
+          160,
+          153,
+          144
+        ],
+        [
+          158,
+          153,
+          144
+        ],
+        [
+          385,
+          373,
+          380
+        ],
+        [
+          387,
+          373,
+          380
+        ]
+      ],
+      "close_recipe": "for idx (up,l1,l2) in [(160,153,144),(158,153,144),(385,373,380),(387,373,380)]: y_up += factor*(0.5*(y_l1+y_l2)-y_up) in normalized coords (multiply by h later); other coords unchanged",
+      "frame_bin": "inputs/f00_320x240_bgr.bin",
+      "frames": 46,
+      "fw": 150.0,
+      "lm_bin": "inputs/f00_lm.bin",
+      "now": "k/30",
+      "rot": 0.0
+    }
+  },
+  "constants": {
+    "EAR_L": [
+      362,
+      385,
+      387,
+      263,
+      373,
+      380
+    ],
+    "EAR_R": [
+      33,
+      160,
+      158,
+      133,
+      153,
+      144
+    ],
+    "NO_BLINK_S": 10.0,
+    "RIGID_IDX": [
+      1,
+      4,
+      6,
+      9,
+      10,
+      33,
+      46,
+      52,
+      61,
+      66,
+      70,
+      78,
+      105,
+      107,
+      133,
+      152,
+      159,
+      145,
+      172,
+      199,
+      234,
+      263,
+      276,
+      282,
+      291,
+      296,
+      300,
+      308,
+      334,
+      336,
+      362,
+      386,
+      374,
+      397,
+      400,
+      454,
+      127,
+      356,
+      93,
+      323,
+      168,
+      195,
+      197,
+      2,
+      98,
+      327
+    ],
+    "RIGID_MOVE": 2.0,
+    "RIGID_THR": 0.35,
+    "STATIC_BROW": 0.006,
+    "STATIC_EAR": 0.04,
+    "STATIC_MAR": 0.015,
+    "STATIC_S": 6.0
+  },
+  "rigid_translation": {
+    "checkpoints": [
+      {
+        "blinks": [],
+        "border": 0.0,
+        "closed": 0,
+        "debug": "blk 0 ear~0.000 rig -1.00 brd 0.00",
+        "flags": [],
+        "frame": 0,
+        "last_blink": 0.0,
+        "last_hist": [
+          0.0,
+          0.49481827656601274,
+          0.01411891279350652,
+          0.19131961703762018
+        ],
+        "median_rig": null,
+        "now": 0.0,
+        "rig_len": 0
+      },
+      {
+        "blinks": [],
+        "border": 0.0,
+        "closed": 0,
+        "debug": "blk 0 ear~0.000 rig 0.00 brd 0.00",
+        "flags": [],
+        "frame": 1,
+        "last_blink": 0.0,
+        "last_hist": [
+          0.03333333333333333,
+          0.49481827656601274,
+          0.01411891279350652,
+          0.19131961703762018
+        ],
+        "median_rig": 7.716299925327523e-14,
+        "now": 0.03333333333333333,
+        "rig_len": 1
+      },
+      {
+        "blinks": [],
+        "border": 0.0,
+        "closed": 0,
+        "debug": "blk 0 ear~0.000 rig 0.00 brd 0.00",
+        "flags": [],
+        "frame": 2,
+        "last_blink": 0.0,
+        "last_hist": [
+          0.06666666666666667,
+          0.49481827656601274,
+          0.01411891279350652,
+          0.19131961703762018
+        ],
+        "median_rig": 6.935975092861649e-14,
+        "now": 0.06666666666666667,
+        "rig_len": 2
+      },
+      {
+        "blinks": [],
+        "border": 0.0,
+        "closed": 0,
+        "debug": "blk 0 ear~0.000 rig 0.00 brd 0.00",
+        "flags": [
+          "RIGID_SHEET"
+        ],
+        "frame": 44,
+        "last_blink": 0.0,
+        "last_hist": [
+          1.4666666666666666,
+          0.49481827656601274,
+          0.01411891279350652,
+          0.19131961703762018
+        ],
+        "median_rig": 9.568940937786328e-14,
+        "now": 1.4666666666666666,
+        "rig_len": 44
+      },
+      {
+        "blinks": [],
+        "border": 0.0,
+        "closed": 0,
+        "debug": "blk 0 ear~0.000 rig 0.00 brd 0.00",
+        "flags": [
+          "RIGID_SHEET"
+        ],
+        "frame": 45,
+        "last_blink": 0.0,
+        "last_hist": [
+          1.5,
+          0.49481827656601274,
+          0.01411891279350652,
+          0.19131961703762018
+        ],
+        "median_rig": 9.654426096070219e-14,
+        "now": 1.5,
+        "rig_len": 45
+      },
+      {
+        "blinks": [],
+        "border": 0.0,
+        "closed": 0,
+        "debug": "blk 0 ear~0.000 rig 0.00 brd 0.00",
+        "flags": [
+          "RIGID_SHEET"
+        ],
+        "frame": 46,
+        "last_blink": 0.0,
+        "last_hist": [
+          1.5333333333333334,
+          0.49481827656601274,
+          0.01411891279350652,
+          0.19131961703762018
+        ],
+        "median_rig": 9.568940937786328e-14,
+        "now": 1.5333333333333334,
+        "rig_len": 46
+      },
+      {
+        "blinks": [],
+        "border": 0.0,
+        "closed": 0,
+        "debug": "blk 0 ear~0.000 rig 0.00 brd 0.00",
+        "flags": [
+          "RIGID_SHEET"
+        ],
+        "frame": 49,
+        "last_blink": 0.0,
+        "last_hist": [
+          1.6333333333333333,
+          0.49481827656601274,
+          0.01411891279350652,
+          0.19131961703762018
+        ],
+        "median_rig": 9.654426096070219e-14,
+        "now": 1.6333333333333333,
+        "rig_len": 49
+      }
+    ],
+    "inputs": {
+      "frame_bin": "inputs/f00_320x240_bgr.bin",
+      "frames": 50,
+      "fw": 150.0,
+      "lm_bin": "inputs/f00_lm.bin",
+      "now": "k/30",
+      "recipe": "landmark row i at frame k: x = x0 + 0.01*k (normalized), y,z unchanged",
+      "rot": 0.0
+    }
+  },
+  "static_border": {
+    "checkpoints": [
+      {
+        "blinks": [],
+        "border": 0.0,
+        "closed": 0,
+        "closed_t": 0.0,
+        "debug": "blk 0 ear~0.000 rig -1.00 brd 0.00",
+        "ear_base_len": 1,
+        "flags": [],
+        "frame": 0,
+        "hist_len": 1,
+        "last_blink": 0.0,
+        "last_hist": [
+          0.0,
+          0.49481827656601274,
+          0.01411891279350652,
+          0.19131961703762018
+        ],
+        "n": 1,
+        "now": 0.0,
+        "rig_len": 0
+      },
+      {
+        "blinks": [],
+        "border": 0.9126457808987484,
+        "closed": 0,
+        "closed_t": 0.0,
+        "debug": "blk 0 ear~0.000 rig -1.00 brd 0.91",
+        "ear_base_len": 90,
+        "flags": [],
+        "frame": 89,
+        "hist_len": 90,
+        "last_blink": 0.0,
+        "last_hist": [
+          2.966666666666667,
+          0.49481827656601274,
+          0.01411891279350652,
+          0.19131961703762018
+        ],
+        "n": 90,
+        "now": 2.966666666666667,
+        "rig_len": 0
+      },
+      {
+        "blinks": [],
+        "border": 0.9126457808987484,
+        "closed": 0,
+        "closed_t": 0.0,
+        "debug": "blk 0 ear~0.000 rig -1.00 brd 0.91",
+        "ear_base_len": 90,
+        "flags": [
+          "BORDER_RECT"
+        ],
+        "frame": 90,
+        "hist_len": 91,
+        "last_blink": 0.0,
+        "last_hist": [
+          3.0,
+          0.49481827656601274,
+          0.01411891279350652,
+          0.19131961703762018
+        ],
+        "n": 91,
+        "now": 3.0,
+        "rig_len": 0
+      },
+      {
+        "blinks": [],
+        "border": 0.9126457808987484,
+        "closed": 0,
+        "closed_t": 0.0,
+        "debug": "blk 0 ear~0.000 rig -1.00 brd 0.91",
+        "ear_base_len": 90,
+        "flags": [
+          "BORDER_RECT"
+        ],
+        "frame": 91,
+        "hist_len": 92,
+        "last_blink": 0.0,
+        "last_hist": [
+          3.033333333333333,
+          0.49481827656601274,
+          0.01411891279350652,
+          0.19131961703762018
+        ],
+        "n": 92,
+        "now": 3.033333333333333,
+        "rig_len": 0
+      },
+      {
+        "blinks": [],
+        "border": 0.9923692404052106,
+        "closed": 0,
+        "closed_t": 0.0,
+        "debug": "blk 0 ear~0.000 rig -1.00 brd 0.99",
+        "ear_base_len": 90,
+        "flags": [
+          "BORDER_RECT"
+        ],
+        "frame": 179,
+        "hist_len": 180,
+        "last_blink": 0.0,
+        "last_hist": [
+          5.966666666666667,
+          0.49481827656601274,
+          0.01411891279350652,
+          0.19131961703762018
+        ],
+        "n": 180,
+        "now": 5.966666666666667,
+        "rig_len": 0
+      },
+      {
+        "blinks": [],
+        "border": 0.9923692404052106,
+        "closed": 0,
+        "closed_t": 0.0,
+        "debug": "blk 0 ear~0.000 rig -1.00 brd 0.99",
+        "ear_base_len": 90,
+        "flags": [
+          "STATIC_FACE",
+          "BORDER_RECT"
+        ],
+        "frame": 180,
+        "hist_len": 181,
+        "last_blink": 0.0,
+        "last_hist": [
+          6.0,
+          0.49481827656601274,
+          0.01411891279350652,
+          0.19131961703762018
+        ],
+        "n": 181,
+        "now": 6.0,
+        "rig_len": 0
+      },
+      {
+        "blinks": [],
+        "border": 0.9923692404052106,
+        "closed": 0,
+        "closed_t": 0.0,
+        "debug": "blk 0 ear~0.000 rig -1.00 brd 0.99",
+        "ear_base_len": 90,
+        "flags": [
+          "STATIC_FACE",
+          "BORDER_RECT"
+        ],
+        "frame": 181,
+        "hist_len": 182,
+        "last_blink": 0.0,
+        "last_hist": [
+          6.033333333333333,
+          0.49481827656601274,
+          0.01411891279350652,
+          0.19131961703762018
+        ],
+        "n": 182,
+        "now": 6.033333333333333,
+        "rig_len": 0
+      },
+      {
+        "blinks": [],
+        "border": 0.9997042353362874,
+        "closed": 0,
+        "closed_t": 0.0,
+        "debug": "blk 0 ear~0.000 rig -1.00 brd 1.00",
+        "ear_base_len": 90,
+        "flags": [
+          "STATIC_FACE",
+          "BORDER_RECT"
+        ],
+        "frame": 299,
+        "hist_len": 300,
+        "last_blink": 0.0,
+        "last_hist": [
+          9.966666666666667,
+          0.49481827656601274,
+          0.01411891279350652,
+          0.19131961703762018
+        ],
+        "n": 300,
+        "now": 9.966666666666667,
+        "rig_len": 0
+      },
+      {
+        "blinks": [],
+        "border": 0.9997042353362874,
+        "closed": 0,
+        "closed_t": 0.0,
+        "debug": "blk 0 ear~0.000 rig -1.00 brd 1.00",
+        "ear_base_len": 90,
+        "flags": [
+          "STATIC_FACE",
+          "BORDER_RECT"
+        ],
+        "frame": 300,
+        "hist_len": 301,
+        "last_blink": 0.0,
+        "last_hist": [
+          10.0,
+          0.49481827656601274,
+          0.01411891279350652,
+          0.19131961703762018
+        ],
+        "n": 301,
+        "now": 10.0,
+        "rig_len": 0
+      },
+      {
+        "blinks": [],
+        "border": 0.9997042353362874,
+        "closed": 0,
+        "closed_t": 0.0,
+        "debug": "blk 0 ear~0.000 rig -1.00 brd 1.00",
+        "ear_base_len": 90,
+        "flags": [
+          "NO_BLINK",
+          "STATIC_FACE",
+          "BORDER_RECT"
+        ],
+        "frame": 301,
+        "hist_len": 302,
+        "last_blink": 0.0,
+        "last_hist": [
+          10.033333333333333,
+          0.49481827656601274,
+          0.01411891279350652,
+          0.19131961703762018
+        ],
+        "n": 302,
+        "now": 10.033333333333333,
+        "rig_len": 0
+      },
+      {
+        "blinks": [],
+        "border": 0.999868767647461,
+        "closed": 0,
+        "closed_t": 0.0,
+        "debug": "blk 0 ear~0.000 rig -1.00 brd 1.00",
+        "ear_base_len": 90,
+        "flags": [
+          "NO_BLINK",
+          "STATIC_FACE",
+          "BORDER_RECT"
+        ],
+        "frame": 330,
+        "hist_len": 331,
+        "last_blink": 0.0,
+        "last_hist": [
+          11.0,
+          0.49481827656601274,
+          0.01411891279350652,
+          0.19131961703762018
+        ],
+        "n": 331,
+        "now": 11.0,
+        "rig_len": 0
+      }
+    ],
+    "inputs": {
+      "frame_bin": "inputs/extra_border_frame_320x240_bgr.bin",
+      "frame_derivation": "f00 320x240 BGR with white (240,240,240) thickness=4 rectangle at (int(x0-0.5*fw), int(y0-0.45*fw))-(int(x1+0.5*fw), int(y1+0.45*fw)) using face bbox x0,y0,x1,y1 from normalized landmarks at 320x240; saved as bin",
+      "frames": 331,
+      "fw": 150.0,
+      "h": 240,
+      "lm_bin": "inputs/f00_lm.bin",
+      "now": "k/30",
+      "rot": 0.0,
+      "w": 320
+    }
+  }
+}

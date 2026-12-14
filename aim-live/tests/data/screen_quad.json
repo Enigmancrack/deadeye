@@ -1,0 +1,107 @@
+{
+  "inputs": {
+    "frames": {
+      "fixture_f00_320x240": "inputs/f00_320x240_bgr.bin",
+      "fixture_f03_320x240": "inputs/f03_320x240_bgr.bin",
+      "synth_a": "inputs/screen_synth_a_320x240_bgr.bin",
+      "synth_b": "inputs/screen_synth_b_320x240_bgr.bin",
+      "synth_plain_128": "320x240 BGR all 128 constructed in test"
+    },
+    "note": "function resizes input to 320x240; these are already 320x240 so scale sx=sy=1"
+  },
+  "outputs": {
+    "fixture_f00_320x240": null,
+    "fixture_f03_320x240": null,
+    "synth_a": {
+      "area": 39663.5,
+      "bbox_xywh": [
+        37,
+        28,
+        246,
+        185
+      ],
+      "canonical_sorted_xy": [
+        [
+          37,
+          28
+        ],
+        [
+          53,
+          203
+        ],
+        [
+          268,
+          212
+        ],
+        [
+          282,
+          42
+        ]
+      ],
+      "raw_xy": [
+        [
+          37,
+          28
+        ],
+        [
+          53,
+          203
+        ],
+        [
+          268,
+          212
+        ],
+        [
+          282,
+          42
+        ]
+      ]
+    },
+    "synth_b": {
+      "area": 44502.0,
+      "bbox_xywh": [
+        28,
+        18,
+        275,
+        211
+      ],
+      "canonical_sorted_xy": [
+        [
+          28,
+          194
+        ],
+        [
+          46,
+          18
+        ],
+        [
+          274,
+          228
+        ],
+        [
+          302,
+          56
+        ]
+      ],
+      "raw_xy": [
+        [
+          46,
+          18
+        ],
+        [
+          28,
+          194
+        ],
+        [
+          274,
+          228
+        ],
+        [
+          302,
+          56
+        ]
+      ]
+    },
+    "synth_plain_128": null
+  }
+}

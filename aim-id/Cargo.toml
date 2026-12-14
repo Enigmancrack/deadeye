@@ -1,0 +1,21 @@
+[package]
+name = "aim-id"
+description = "aim-rs identity: ArcFace embedder, PAD neural, IdentityDB"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+aim-core = { path = "../aim-core" }
+aim-vision = { path = "../aim-vision" }
+ort = { version = "=2.0.0-rc.15", default-features = false, features = ["load-dynamic"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+
+[dev-dependencies]
+flate2 = "1"
+
+[lints.rust]
+unsafe_code = "forbid"

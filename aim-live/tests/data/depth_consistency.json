@@ -1,0 +1,32 @@
+{
+  "edge_cases": {
+    "degenerate_xy": 0.0,
+    "empty": 0.0
+  },
+  "inputs": {
+    "degenerate_xy_points": [
+      [
+        0.5,
+        0.5,
+        0.1
+      ],
+      [
+        0.5,
+        0.5,
+        0.2
+      ]
+    ],
+    "h": 240,
+    "landmark_bins": [
+      "inputs/f00_lm.bin",
+      "inputs/f03_lm.bin",
+      "inputs/f05_lm.bin"
+    ],
+    "w": 320
+  },
+  "outputs": {
+    "f00_320x240": 0.6465255416981648,
+    "f03_320x240": 0.6523276598265421,
+    "f05_320x240": 0.6615485790177552
+  }
+}

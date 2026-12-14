@@ -1,0 +1,427 @@
+{
+  "cancel": {
+    "action": null,
+    "active": false
+  },
+  "constants": {
+    "ACTIONS": [
+      "BLINK_TWICE",
+      "TURN_LEFT",
+      "TURN_RIGHT",
+      "NOD",
+      "OPEN_MOUTH"
+    ],
+    "challenge_interval": 45.0,
+    "challenge_timeout": 6.0
+  },
+  "inactive_update": {
+    "expected": {
+      "active": false,
+      "fail_count": 0,
+      "label": "LIVE OK",
+      "pass_count": 0
+    },
+    "input": {
+      "now": 1.0
+    }
+  },
+  "maybe_auto_start": {
+    "events": [
+      {
+        "action": null,
+        "active": false,
+        "blink_start": 0,
+        "has_tracks": false,
+        "last_scheduled": 0.0,
+        "now": 0.0,
+        "start_t": 0.0,
+        "track_blink_count": 0
+      },
+      {
+        "action": null,
+        "active": false,
+        "blink_start": 0,
+        "has_tracks": true,
+        "last_scheduled": 0.0,
+        "now": 10.0,
+        "start_t": 0.0,
+        "track_blink_count": 3
+      },
+      {
+        "action": null,
+        "active": false,
+        "blink_start": 0,
+        "has_tracks": true,
+        "last_scheduled": 0.0,
+        "now": 44.9,
+        "start_t": 0.0,
+        "track_blink_count": 4
+      },
+      {
+        "action": "BLINK_TWICE",
+        "active": true,
+        "blink_start": 5,
+        "has_tracks": true,
+        "last_scheduled": 45.0,
+        "now": 45.0,
+        "start_t": 45.0,
+        "track_blink_count": 5
+      }
+    ]
+  },
+  "rng_note": "v8 start() picks action via np.random.default_rng().choice(ACTIONS); goldens stub _rng to return ACTIONS[0] for deterministic action selection. Rust must not reproduce Python RNG.",
+  "start_direct_stub_rng": {
+    "action": "BLINK_TWICE",
+    "active": true,
+    "blink_start": 7,
+    "start_t": 12.5
+  },
+  "update_cases": [
+    {
+      "expected": {
+        "action": "BLINK_TWICE",
+        "active": false,
+        "fail_count": 0,
+        "labels": [
+          {
+            "label": "LIVE OK",
+            "now": 0.5
+          },
+          {
+            "label": "LIVE OK",
+            "now": 1.0
+          },
+          {
+            "label": null,
+            "now": 3.0
+          }
+        ],
+        "last_fail_t": 0.0,
+        "last_ok_t": 0.5,
+        "live_verified_until": 20.5,
+        "pass_count": 1
+      },
+      "input": {
+        "action": "BLINK_TWICE",
+        "blink_start": 3,
+        "now": 0.5,
+        "start_t": 0.0,
+        "track": {
+          "blink_count": 5,
+          "jawOpen": 0.0,
+          "pitch": 0.0,
+          "yaw": 0.0
+        }
+      },
+      "name": "blink_twice_pass"
+    },
+    {
+      "expected": {
+        "action": "BLINK_TWICE",
+        "active": true,
+        "fail_count": 0,
+        "labels": [
+          {
+            "label": "VYZVA: BLINK_TWICE (5.5s)",
+            "now": 0.5
+          }
+        ],
+        "last_fail_t": 0.0,
+        "last_ok_t": 0.0,
+        "live_verified_until": 0.0,
+        "pass_count": 0
+      },
+      "input": {
+        "action": "BLINK_TWICE",
+        "blink_start": 3,
+        "now": 0.5,
+        "start_t": 0.0,
+        "track": {
+          "blink_count": 4,
+          "jawOpen": 0.0,
+          "pitch": 0.0,
+          "yaw": 0.0
+        }
+      },
+      "name": "blink_twice_insufficient"
+    },
+    {
+      "expected": {
+        "action": "TURN_LEFT",
+        "active": false,
+        "fail_count": 0,
+        "labels": [
+          {
+            "label": "LIVE OK",
+            "now": 0.5
+          }
+        ],
+        "last_fail_t": 0.0,
+        "last_ok_t": 0.5,
+        "live_verified_until": 20.5,
+        "pass_count": 1
+      },
+      "input": {
+        "action": "TURN_LEFT",
+        "blink_start": 0,
+        "now": 0.5,
+        "start_t": 0.0,
+        "track": {
+          "blink_count": 0,
+          "jawOpen": 0.0,
+          "pitch": 0.0,
+          "yaw": 22.5
+        }
+      },
+      "name": "turn_left_pass"
+    },
+    {
+      "expected": {
+        "action": "TURN_LEFT",
+        "active": true,
+        "fail_count": 0,
+        "labels": [
+          {
+            "label": "VYZVA: TURN_LEFT (5.5s)",
+            "now": 0.5
+          }
+        ],
+        "last_fail_t": 0.0,
+        "last_ok_t": 0.0,
+        "live_verified_until": 0.0,
+        "pass_count": 0
+      },
+      "input": {
+        "action": "TURN_LEFT",
+        "blink_start": 0,
+        "now": 0.5,
+        "start_t": 0.0,
+        "track": {
+          "blink_count": 0,
+          "jawOpen": 0.0,
+          "pitch": 0.0,
+          "yaw": 22.0
+        }
+      },
+      "name": "turn_left_boundary_no"
+    },
+    {
+      "expected": {
+        "action": "TURN_RIGHT",
+        "active": false,
+        "fail_count": 0,
+        "labels": [
+          {
+            "label": "LIVE OK",
+            "now": 0.5
+          }
+        ],
+        "last_fail_t": 0.0,
+        "last_ok_t": 0.5,
+        "live_verified_until": 20.5,
+        "pass_count": 1
+      },
+      "input": {
+        "action": "TURN_RIGHT",
+        "blink_start": 0,
+        "now": 0.5,
+        "start_t": 0.0,
+        "track": {
+          "blink_count": 0,
+          "jawOpen": 0.0,
+          "pitch": 0.0,
+          "yaw": -22.5
+        }
+      },
+      "name": "turn_right_pass"
+    },
+    {
+      "expected": {
+        "action": "NOD",
+        "active": false,
+        "fail_count": 0,
+        "labels": [
+          {
+            "label": "LIVE OK",
+            "now": 0.5
+          }
+        ],
+        "last_fail_t": 0.0,
+        "last_ok_t": 0.5,
+        "live_verified_until": 20.5,
+        "pass_count": 1
+      },
+      "input": {
+        "action": "NOD",
+        "blink_start": 0,
+        "now": 0.5,
+        "start_t": 0.0,
+        "track": {
+          "blink_count": 0,
+          "jawOpen": 0.0,
+          "pitch": -15.5,
+          "yaw": 0.0
+        }
+      },
+      "name": "nod_pass"
+    },
+    {
+      "expected": {
+        "action": "NOD",
+        "active": true,
+        "fail_count": 0,
+        "labels": [
+          {
+            "label": "VYZVA: NOD (5.5s)",
+            "now": 0.5
+          }
+        ],
+        "last_fail_t": 0.0,
+        "last_ok_t": 0.0,
+        "live_verified_until": 0.0,
+        "pass_count": 0
+      },
+      "input": {
+        "action": "NOD",
+        "blink_start": 0,
+        "now": 0.5,
+        "start_t": 0.0,
+        "track": {
+          "blink_count": 0,
+          "jawOpen": 0.0,
+          "pitch": 15.0,
+          "yaw": 0.0
+        }
+      },
+      "name": "nod_boundary_no"
+    },
+    {
+      "expected": {
+        "action": "OPEN_MOUTH",
+        "active": false,
+        "fail_count": 0,
+        "labels": [
+          {
+            "label": "LIVE OK",
+            "now": 0.5
+          }
+        ],
+        "last_fail_t": 0.0,
+        "last_ok_t": 0.5,
+        "live_verified_until": 20.5,
+        "pass_count": 1
+      },
+      "input": {
+        "action": "OPEN_MOUTH",
+        "blink_start": 0,
+        "now": 0.5,
+        "start_t": 0.0,
+        "track": {
+          "blink_count": 0,
+          "jawOpen": 0.6,
+          "pitch": 0.0,
+          "yaw": 0.0
+        }
+      },
+      "name": "open_mouth_pass"
+    },
+    {
+      "expected": {
+        "action": "OPEN_MOUTH",
+        "active": true,
+        "fail_count": 0,
+        "labels": [
+          {
+            "label": "VYZVA: OPEN_MOUTH (5.5s)",
+            "now": 0.5
+          }
+        ],
+        "last_fail_t": 0.0,
+        "last_ok_t": 0.0,
+        "live_verified_until": 0.0,
+        "pass_count": 0
+      },
+      "input": {
+        "action": "OPEN_MOUTH",
+        "blink_start": 0,
+        "now": 0.5,
+        "start_t": 0.0,
+        "track": {
+          "blink_count": 0,
+          "jawOpen": 0.5,
+          "pitch": 0.0,
+          "yaw": 0.0
+        }
+      },
+      "name": "open_mouth_boundary_no"
+    },
+    {
+      "expected": {
+        "action": "TURN_LEFT",
+        "active": false,
+        "fail_count": 1,
+        "labels": [
+          {
+            "label": "LIVE FAIL",
+            "now": 6.5
+          },
+          {
+            "label": "LIVE FAIL",
+            "now": 7.0
+          },
+          {
+            "label": null,
+            "now": 9.5
+          }
+        ],
+        "last_fail_t": 6.5,
+        "last_ok_t": 0.0,
+        "live_verified_until": 0.0,
+        "pass_count": 0
+      },
+      "input": {
+        "action": "TURN_LEFT",
+        "blink_start": 0,
+        "now": 6.5,
+        "start_t": 0.0,
+        "track": {
+          "blink_count": 0,
+          "jawOpen": 0.0,
+          "pitch": 0.0,
+          "yaw": 0.0
+        }
+      },
+      "name": "timeout_fail"
+    },
+    {
+      "expected": {
+        "action": "TURN_LEFT",
+        "active": true,
+        "fail_count": 0,
+        "labels": [
+          {
+            "label": "VYZVA: TURN_LEFT (0.1s)",
+            "now": 5.9
+          }
+        ],
+        "last_fail_t": 0.0,
+        "last_ok_t": 0.0,
+        "live_verified_until": 0.0,
+        "pass_count": 0
+      },
+      "input": {
+        "action": "TURN_LEFT",
+        "blink_start": 0,
+        "now": 5.9,
+        "start_t": 0.0,
+        "track": {
+          "blink_count": 0,
+          "jawOpen": 0.0,
+          "pitch": 0.0,
+          "yaw": 0.0
+        }
+      },
+      "name": "timeout_not_yet"
+    }
+  ]
+}
