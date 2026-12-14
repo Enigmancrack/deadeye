@@ -7,7 +7,7 @@
 //! (`aim-id-pad` thread local to this module) run on their own worker threads via
 //! non-blocking latest-wins queues, so the detect path never waits on ONNX.
 
-use std::collections::{BTreeMap, HashSet, VecDeque};
+use std::collections::VecDeque;
 use std::fmt;
 use std::fs::{self, File};
 use std::io::{BufWriter, Write};
@@ -17,16 +17,80 @@ use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
+static PROF_N: [std::sync::atomic::AtomicU64; 10] = [
+    std::sync::atomic::AtomicU64::new(0),
+    std::sync::atomic::AtomicU64::new(0),
+    std::sync::atomic::AtomicU64::new(0),
+    std::sync::atomic::AtomicU64::new(0),
+    std::sync::atomic::AtomicU64::new(0),
+    std::sync::atomic::AtomicU64::new(0),
+    std::sync::atomic::AtomicU64::new(0),
+    std::sync::atomic::AtomicU64::new(0),
+    std::sync::atomic::AtomicU64::new(0),
+    std::sync::atomic::AtomicU64::new(0),
+];
+static PROF_NS: [std::sync::atomic::AtomicU64; 10] = [
+    std::sync::atomic::AtomicU64::new(0),
+    std::sync::atomic::AtomicU64::new(0),
+    std::sync::atomic::AtomicU64::new(0),
+    std::sync::atomic::AtomicU64::new(0),
+    std::sync::atomic::AtomicU64::new(0),
+    std::sync::atomic::AtomicU64::new(0),
+    std::sync::atomic::AtomicU64::new(0),
+    std::sync::atomic::AtomicU64::new(0),
+    std::sync::atomic::AtomicU64::new(0),
+    std::sync::atomic::AtomicU64::new(0),
+];
+fn prof_on() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("AIM_PROFILE").is_some())
+}
+fn prof_add(i: usize, t: Instant) {
+    if prof_on() {
+        PROF_N[i].fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        PROF_NS[i].fetch_add(
+            t.elapsed().as_nanos() as u64,
+            std::sync::atomic::Ordering::Relaxed,
+        );
+    }
+}
+fn prof_dump() {
+    if !prof_on() {
+        return;
+    }
+    let names = [
+        "resize",
+        "rgb_mp",
+        "ffi",
+        "face_conv",
+        "fg_roi",
+        "boundary",
+        "moire",
+        "xl_incl_border",
+        "rppg",
+        "spoof",
+    ];
+    for (i, name) in names.iter().enumerate() {
+        let n = PROF_N[i].load(std::sync::atomic::Ordering::Relaxed).max(1);
+        let ns = PROF_NS[i].load(std::sync::atomic::Ordering::Relaxed);
+        eprintln!(
+            "[prof] {name}: {:.3} ms/call (n={n})",
+            ns as f64 / n as f64 / 1e6
+        );
+    }
+}
+
 use aim_core::thresholds::{AUTO_DG_DEADLINE_S, AUTO_DG_FPS};
 use aim_core::{Cfg, LandmarkSet, Preset, QualityManager};
 use aim_hud::{FrameSnapshot, HudEvent, HudState, Overlays, TrackView};
 use aim_id::{EmbedRequest, EmbedResult, FaceEmbedderWorker, IdentityDB, PADNeural};
 use aim_live::{
-    boundary_sharpness, depth_consistency, detect_screen_quad, expression_scores, face_gray_roi,
-    face_sig, moire_score, ChallengeTrack, LivenessChallenge, SpoofInput, XlSource, ACTIONS,
+    boundary_sharpness_with, depth_consistency, detect_screen_quad, expression_scores_fixed,
+    face_gray_roi_with, face_sig_fixed, moire_score_with, ChallengeTrack, LivenessChallenge,
+    SpoofInput, ACTIONS,
 };
-use aim_mp::{FaceLandmarker, FaceLandmarkerOptions, MpImage, RunningMode, BLENDSHAPE_NAMES};
-use aim_vision::{bgr_to_gray, bgr_to_rgb, euler_from_matrix, resize, Bgr, Gray, Interp, Mat3};
+use aim_mp::{FaceLandmarker, FaceLandmarkerOptions, MpImage, RunningMode};
+use aim_vision::{euler_from_matrix, luma, Bgr, Gray, Mat3};
 
 use crate::track::{reset_track_ids, FaceTrack, FOREHEAD_IDX};
 
@@ -87,13 +151,15 @@ pub struct Detection {
     /// Face width in pixels (`ptp(x) * w`).
     pub fw: f64,
     /// Normalized face shape signature (45 values).
-    pub sig: Vec<f64>,
+    pub sig: [f64; 45],
     /// Raw Euler angles `(pitch, yaw, roll)` in degrees.
     pub angles: (f64, f64, f64),
-    /// Blendshape map keyed by v8 camelCase names.
-    pub bd: BTreeMap<String, f64>,
-    /// Grayscale face ROI resized to 64x64, when requested.
-    pub fg_roi: Option<Gray>,
+    /// Raw blendshape values indexed by model order.
+    pub bd: [f64; 52],
+    /// Whether blendshape values were present on this frame.
+    pub bd_present: bool,
+    /// Slot into the session 64x64 face-gray pool, when requested.
+    pub fg_slot: Option<u8>,
     /// Face ROI box `(x0, y0, x1, y1)` in source pixels.
     pub roi_box: Option<(i32, i32, i32, i32)>,
     /// Depth consistency metric.
@@ -105,10 +171,227 @@ pub struct Detection {
     /// 478 landmarks (shared with the identity worker).
     pub lm: Arc<LandmarkSet>,
     /// 478 normalized `[x, y, z]` landmarks.
-    pub lm_xyz: Vec<[f64; 3]>,
+    pub lm_xyz: [[f64; 3]; 478],
     /// Associated track id, set by [`Session::associate`].
     pub track_id: Option<u32>,
 }
+
+fn area_taps(src_n: usize, dst_n: usize) -> Vec<Vec<(usize, f64)>> {
+    let scale = src_n as f64 / dst_n as f64;
+    let mut out = Vec::with_capacity(dst_n);
+    for d in 0..dst_n {
+        let start = d as f64 * scale;
+        let end = (d + 1) as f64 * scale;
+        let mut taps = Vec::with_capacity(scale.ceil() as usize + 1);
+        let first = start.floor() as isize;
+        let last = end.ceil() as isize;
+        for i in first..last {
+            let lo = (i as f64).max(start);
+            let hi = ((i + 1) as f64).min(end);
+            if hi > lo && i >= 0 && (i as usize) < src_n {
+                taps.push((i as usize, (hi - lo) / scale));
+            }
+        }
+        out.push(taps);
+    }
+    out
+}
+
+fn round_u8(v: f64) -> u8 {
+    if v <= 0.0 {
+        0
+    } else if v >= 255.0 {
+        255
+    } else {
+        (v + 0.5) as u8
+    }
+}
+
+#[derive(Debug, Default)]
+struct ResizePlan {
+    sw: usize,
+    sh: usize,
+    dw: usize,
+    dh: usize,
+    xt: Vec<Vec<(usize, f64)>>,
+    yt: Vec<Vec<(usize, f64)>>,
+    mid: Vec<f64>,
+}
+
+impl ResizePlan {
+    fn ensure(&mut self, sw: usize, sh: usize, dw: usize, dh: usize) {
+        if self.sw == sw && self.sh == sh && self.dw == dw && self.dh == dh {
+            return;
+        }
+        self.xt = area_taps(sw, dw);
+        self.yt = area_taps(sh, dh);
+        self.mid.resize(dw * sh * 3, 0.0);
+        self.sw = sw;
+        self.sh = sh;
+        self.dw = dw;
+        self.dh = dh;
+    }
+
+    fn resize_into(&mut self, src: &Bgr, dst: &mut Bgr) {
+        let sw = self.sw;
+        let sh = self.sh;
+        let dw = self.dw;
+        let data = src.as_slice();
+        let out = dst.as_mut_slice();
+        if sw == dw * 2 && sh == self.dh * 2 {
+            let mid = &mut self.mid;
+            for y in 0..sh {
+                let row = y * sw * 3;
+                for dx in 0..dw {
+                    let b0 = row + dx * 6;
+                    let mut acc = [0.0f64; 3];
+                    for c in 0..3 {
+                        acc[c] += f64::from(data[b0 + c]) * 0.5;
+                        acc[c] += f64::from(data[b0 + 3 + c]) * 0.5;
+                    }
+                    let base = (y * dw + dx) * 3;
+                    mid[base..base + 3].copy_from_slice(&acc);
+                }
+            }
+            for dy in 0..self.dh {
+                let y0 = dy * 2 * dw * 3;
+                let y1 = (dy * 2 + 1) * dw * 3;
+                for dx in 0..dw {
+                    let a = y0 + dx * 3;
+                    let b = y1 + dx * 3;
+                    let mut acc = [0.0f64; 3];
+                    for c in 0..3 {
+                        acc[c] += mid[a + c] * 0.5;
+                        acc[c] += mid[b + c] * 0.5;
+                    }
+                    let base = (dy * dw + dx) * 3;
+                    for c in 0..3 {
+                        out[base + c] = round_u8(acc[c]);
+                    }
+                }
+            }
+            return;
+        }
+        self.mid.fill(0.0);
+        for y in 0..sh {
+            for (dx, tap) in self.xt.iter().enumerate() {
+                let mut acc = [0.0f64; 3];
+                for &(sx, weight) in tap {
+                    let base = (y * sw + sx) * 3;
+                    let px = &data[base..base + 3];
+                    for c in 0..3 {
+                        acc[c] += f64::from(px[c]) * weight;
+                    }
+                }
+                let base = (y * dw + dx) * 3;
+                self.mid[base..base + 3].copy_from_slice(&acc);
+            }
+        }
+        for (dy, tap) in self.yt.iter().enumerate() {
+            for dx in 0..dw {
+                let mut acc = [0.0f64; 3];
+                for &(sy, weight) in tap {
+                    let base = (sy * dw + dx) * 3;
+                    for c in 0..3 {
+                        acc[c] += self.mid[base + c] * weight;
+                    }
+                }
+                let base = (dy * dw + dx) * 3;
+                for c in 0..3 {
+                    out[base + c] = round_u8(acc[c]);
+                }
+            }
+        }
+    }
+}
+
+struct DetectScratch {
+    plan: ResizePlan,
+    small: Bgr,
+    rgb: Vec<u8>,
+    fgf: Option<Gray>,
+    lm_pool: Vec<Arc<LandmarkSet>>,
+    fg_pool: Vec<Gray>,
+    fg_scratch: aim_live::FaceRoiScratch,
+    moire: aim_live::MoireScratch,
+    boundary: aim_live::BoundaryScratch,
+    lmxy: Vec<[f64; 2]>,
+}
+
+impl DetectScratch {
+    fn new(cfg: &Cfg) -> Self {
+        let pw = (cfg.proc_w as usize).max(1);
+        let ph = (cfg.proc_h as usize).max(1);
+        Self {
+            plan: ResizePlan::default(),
+            small: Bgr::new(pw, ph),
+            rgb: vec![0u8; pw * ph * 3],
+            fgf: None,
+            lm_pool: (0..16).map(|_| Arc::new(LandmarkSet::new())).collect(),
+            fg_pool: (0..5).map(|_| Gray::new(64, 64)).collect(),
+            fg_scratch: aim_live::FaceRoiScratch::new(),
+            moire: aim_live::MoireScratch::new(),
+            boundary: aim_live::BoundaryScratch::new(),
+            lmxy: vec![[0.0f64; 2]; 478],
+        }
+    }
+}
+
+/// v8 camelCase blendshape names in model index order.
+const CAMEL_NAMES: [&str; 52] = [
+    "_neutral",
+    "browDownLeft",
+    "browDownRight",
+    "browInnerUp",
+    "browOuterUpLeft",
+    "browOuterUpRight",
+    "cheekPuff",
+    "cheekSquintLeft",
+    "cheekSquintRight",
+    "eyeBlinkLeft",
+    "eyeBlinkRight",
+    "eyeLookDownLeft",
+    "eyeLookDownRight",
+    "eyeLookInLeft",
+    "eyeLookInRight",
+    "eyeLookOutLeft",
+    "eyeLookOutRight",
+    "eyeLookUpLeft",
+    "eyeLookUpRight",
+    "eyeSquintLeft",
+    "eyeSquintRight",
+    "eyeWideLeft",
+    "eyeWideRight",
+    "jawForward",
+    "jawLeft",
+    "jawOpen",
+    "jawRight",
+    "mouthClose",
+    "mouthDimpleLeft",
+    "mouthDimpleRight",
+    "mouthFrownLeft",
+    "mouthFrownRight",
+    "mouthFunnel",
+    "mouthLeft",
+    "mouthLowerDownLeft",
+    "mouthLowerDownRight",
+    "mouthPressLeft",
+    "mouthPressRight",
+    "mouthPucker",
+    "mouthRight",
+    "mouthRollLower",
+    "mouthRollUpper",
+    "mouthShrugLower",
+    "mouthShrugUpper",
+    "mouthSmileLeft",
+    "mouthSmileRight",
+    "mouthStretchLeft",
+    "mouthStretchRight",
+    "mouthUpperUpLeft",
+    "mouthUpperUpRight",
+    "noseSneerLeft",
+    "noseSneerRight",
+];
 
 /// One entry of the v8 `_draw_queue` (`pred`, pinned `cx/cy`, track).
 #[derive(Clone, Debug)]
@@ -261,7 +544,8 @@ pub struct Session {
     /// Per-frame draw queue (one item per updated track).
     pub draw_queue: Vec<DrawItem>,
     tick_started: bool,
-    lmxy_scratch: Vec<[f64; 2]>,
+    det_scratch: DetectScratch,
+    det_buf: Vec<Detection>,
     identity_worker: Option<FaceEmbedderWorker>,
     identity_queue: VecDeque<IdentityJob>,
     identity_in_flight: Option<(u64, u32)>,
@@ -367,7 +651,8 @@ impl Session {
             last_frame: None,
             draw_queue: Vec::new(),
             tick_started: false,
-            lmxy_scratch: Vec::with_capacity(478),
+            det_scratch: DetectScratch::new(&cfg),
+            det_buf: Vec::with_capacity(cfg.num_faces as usize),
             identity_worker,
             identity_queue: VecDeque::new(),
             identity_in_flight: None,
@@ -387,6 +672,7 @@ impl Session {
         let mut lm = build_landmarker(&self.cfg, &self.model_path)?;
         warmup(&mut lm, &self.cfg)?;
         self.landmarker = lm;
+        self.det_scratch = DetectScratch::new(&self.cfg);
         Ok(())
     }
 
@@ -430,46 +716,112 @@ impl Session {
         self.last_frame.as_ref()
     }
 
-    /// v8 `detect`: resize to proc size (INTER_AREA), BGR→RGB, monotonic ms
-    /// timestamp, VIDEO landmarker; extract forehead/fw/angles/blendshapes/liveness
-    /// features for each face (faces narrower than 30 px are skipped).
+    pub fn detect(&mut self, frame: &Bgr, now: f64) -> Result<Vec<Detection>, AimAppError> {
+        let mut out = Vec::with_capacity(self.cfg.num_faces as usize);
+        self.detect_into(frame, now, &mut out)?;
+        Ok(out)
+    }
+
+    /// Zero-allocation steady-state [`Self::detect`] writing into a reused buffer.
     ///
     /// # Errors
     /// If the MediaPipe video call fails.
-    pub fn detect(&mut self, frame: &Bgr, now: f64) -> Result<Vec<Detection>, AimAppError> {
+    pub fn detect_into(
+        &mut self,
+        frame: &Bgr,
+        now: f64,
+        out: &mut Vec<Detection>,
+    ) -> Result<(), AimAppError> {
+        out.clear();
         let wf = frame.width() as f64;
         let hf = frame.height() as f64;
         if wf == 0.0 || hf == 0.0 {
-            return Ok(Vec::new());
+            return Ok(());
         }
         let pw = self.cfg.proc_w as usize;
         let ph = self.cfg.proc_h as usize;
-        let small = resize(frame, pw, ph, Interp::Area);
-        let rgb = bgr_to_rgb(&small);
+        if self.det_scratch.small.width() != pw || self.det_scratch.small.height() != ph {
+            self.det_scratch = DetectScratch::new(&self.cfg);
+        }
+        let _pt = Instant::now();
+        {
+            let ds = &mut self.det_scratch;
+            ds.plan.ensure(frame.width(), frame.height(), pw, ph);
+            ds.plan.resize_into(frame, &mut ds.small);
+        }
+        prof_add(0, _pt);
+        let _pt = Instant::now();
+        {
+            let ds = &mut self.det_scratch;
+            let sm = ds.small.as_slice();
+            let n = sm.len() / 3;
+            for i in 0..n {
+                let b = sm[i * 3];
+                let g = sm[i * 3 + 1];
+                let r = sm[i * 3 + 2];
+                ds.rgb[i * 3] = r;
+                ds.rgb[i * 3 + 1] = g;
+                ds.rgb[i * 3 + 2] = b;
+            }
+        }
+        prof_add(1, _pt);
         let api = aim_mp::api()?;
-        let img = MpImage::from_rgb8(&api, rgb.as_slice(), pw as u32, ph as u32)?;
         let ts_ms = (((now - self.t0) * 1000.0) as i64).max(self.last_ts + 1);
         self.last_ts = ts_ms;
         let cfg = self.cfg;
         let qm_every4 = self.qm.every(4);
-        let fgf = if cfg.use_boundary {
-            Some(bgr_to_gray(frame))
+        if cfg.use_boundary {
+            let fw = frame.width();
+            let fh = frame.height();
+            let need = match &self.det_scratch.fgf {
+                Some(g) => g.width() != fw || g.height() != fh,
+                None => true,
+            };
+            if need {
+                self.det_scratch.fgf = Some(Gray::new(fw, fh));
+            }
+            let g = self.det_scratch.fgf.as_mut().expect("fgf initialized");
+            let data = frame.as_slice();
+            let dst = g.as_mut_slice();
+            for i in 0..fw * fh {
+                let b = data[i * 3];
+                let gg = data[i * 3 + 1];
+                let r = data[i * 3 + 2];
+                dst[i] = luma(b, gg, r);
+            }
         } else {
-            None
-        };
+            self.det_scratch.fgf = None;
+        }
 
+        let fpw = pw as u32;
+        let fph = ph as u32;
+        let DetectScratch {
+            rgb,
+            fgf,
+            lm_pool,
+            fg_pool,
+            fg_scratch,
+            moire,
+            boundary,
+            lmxy,
+            ..
+        } = &mut self.det_scratch;
+        let img = MpImage::from_rgb8(&api, rgb.as_slice(), fpw, fph)?;
+        let _pt = Instant::now();
         let result = self.landmarker.detect_for_video(&img, ts_ms)?;
-        let mut dets = Vec::with_capacity(result.len());
+        prof_add(2, _pt);
+        let _pt = Instant::now();
+        let mut fg_used = 0usize;
         for face in result.faces() {
             if face.landmark_count < 468 {
                 continue;
             }
-            let mut lm_xyz: Vec<[f64; 3]> = Vec::with_capacity(478);
+            let mut lm_xyz = [[0.0f64; 3]; 478];
             let mut min_x = f64::INFINITY;
             let mut max_x = f64::NEG_INFINITY;
-            for l in face.landmarks.as_slice() {
+            for (k, l) in face.landmarks.as_slice().iter().take(478).enumerate() {
                 let x = f64::from(l.x);
-                lm_xyz.push([x, f64::from(l.y), f64::from(l.z)]);
+                lm_xyz[k] = [x, f64::from(l.y), f64::from(l.z)];
                 if x < min_x {
                     min_x = x;
                 }
@@ -515,7 +867,6 @@ impl Session {
                         f64::from(m.rows[2][2]),
                     ],
                 ];
-                // aim-vision already returns degrees (v8 euler_from_matrix).
                 euler_from_matrix(&r)
             } else {
                 let leye = pt(cfg.leye);
@@ -533,73 +884,110 @@ impl Session {
                 (0.0, yr, rr)
             };
 
-            let mut bd = BTreeMap::new();
+            let mut bd = [0.0f64; 52];
+            let mut bd_present = false;
             if cfg.use_blendshapes && !face.blendshapes.is_empty() {
+                bd_present = true;
                 for b in face.blendshapes.as_slice() {
                     let idx = b.index.max(0) as usize;
-                    if let Some(name) = BLENDSHAPE_NAMES.get(idx) {
-                        bd.insert(v8_blendshape_name(name), f64::from(b.score));
+                    if idx < 52 {
+                        bd[idx] = f64::from(b.score);
                     }
                 }
             }
 
-            let (fgr, rbox) = if cfg.use_texture || cfg.use_moire || cfg.use_rppg {
-                match face_gray_roi(frame, &lm_xyz, wf, hf, 64) {
-                    Some((gray, b)) => (Some(gray), Some(b)),
-                    None => (None, None),
+            let _pt = Instant::now();
+            let mut fg_slot = None;
+            let mut roi_box = None;
+            if (cfg.use_texture || cfg.use_moire || cfg.use_rppg) && fg_used < fg_pool.len() {
+                let slot = fg_used;
+                if let Some(b) =
+                    face_gray_roi_with(frame, &lm_xyz, wf, hf, 64, fg_scratch, &mut fg_pool[slot])
+                {
+                    fg_slot = Some(slot as u8);
+                    roi_box = Some(b);
+                    fg_used += 1;
                 }
-            } else {
-                (None, None)
-            };
+            }
+            prof_add(4, _pt);
             let dep = if cfg.use_depth {
                 depth_consistency(&lm_xyz, wf, hf)
             } else {
                 0.0
             };
+            let _pt = Instant::now();
             let shp = if cfg.use_boundary {
                 if let Some(g) = fgf.as_ref() {
-                    self.lmxy_scratch.clear();
-                    self.lmxy_scratch
-                        .extend(lm_xyz.iter().map(|p| [p[0], p[1]]));
-                    boundary_sharpness(g, &self.lmxy_scratch, wf, hf)
+                    for (k, p) in lm_xyz.iter().enumerate() {
+                        lmxy[k] = [p[0], p[1]];
+                    }
+                    boundary_sharpness_with(g, lmxy, wf, hf, boundary)
                 } else {
                     0.0
                 }
             } else {
                 0.0
             };
+            prof_add(5, _pt);
+            let _pt = Instant::now();
             let moi = if cfg.use_moire && qm_every4 {
-                fgr.as_ref().map_or(0.0, moire_score)
+                fg_slot.map_or(0.0, |s| moire_score_with(&fg_pool[s as usize], moire))
             } else {
                 0.0
             };
-            let sig = face_sig(&lm_xyz);
-            dets.push(Detection {
+            prof_add(6, _pt);
+            let sig = face_sig_fixed(&lm_xyz);
+            let mut lm_arc = None;
+            for slot in lm_pool.iter_mut() {
+                if let Some(m) = Arc::get_mut(slot) {
+                    m.copy_from(face.landmarks.as_slice());
+                    lm_arc = Some(Arc::clone(slot));
+                    break;
+                }
+            }
+            let lm = match lm_arc {
+                Some(a) => a,
+                None => {
+                    let a = Arc::new(face.landmarks.clone());
+                    lm_pool.push(Arc::clone(&a));
+                    a
+                }
+            };
+            out.push(Detection {
                 forehead,
                 fraw,
                 fw,
                 sig,
                 angles,
                 bd,
-                fg_roi: fgr,
-                roi_box: rbox,
+                bd_present,
+                fg_slot,
+                roi_box,
                 depth: dep,
                 sharp: shp,
                 moire: moi,
-                lm: Arc::new(face.landmarks.clone()),
+                lm,
                 lm_xyz,
                 track_id: None,
             });
         }
-        Ok(dets)
+        prof_add(3, _pt);
+        Ok(())
     }
 
     /// v8 `associate`: greedy nearest-track matching using Kalman prediction and
     /// face signature distance, then create/reuse tracks up to `cfg.max_tracks`.
     pub fn associate(&mut self, mut dets: Vec<Detection>, now: f64) -> Vec<Detection> {
-        let mut cands: Vec<(f64, usize, u32)> = Vec::new();
+        self.associate_in_place(&mut dets, now);
+        dets
+    }
+
+    /// Zero-allocation steady-state [`Self::associate`] mutating `dets` in place.
+    pub fn associate_in_place(&mut self, dets: &mut Vec<Detection>, now: f64) {
+        let mut cands = [(0.0f64, 0usize, 0usize); 256];
+        let mut c_len = 0usize;
         for (j, d) in dets.iter().enumerate() {
-            for tr in &self.tracks {
+            for (ti, tr) in self.tracks.iter().enumerate() {
                 if tr.last_xy.is_none() {
                     continue;
                 }
@@ -613,10 +1001,9 @@ impl Session {
                         if n == 0 {
                             0.0
                         } else {
-                            let mean = sig
+                            let mean = sig[..n]
                                 .iter()
-                                .zip(d.sig.iter())
-                                .take(n)
+                                .zip(d.sig[..n].iter())
                                 .map(|(a, b)| (a - b).abs())
                                 .sum::<f64>()
                                 / n as f64;
@@ -627,28 +1014,44 @@ impl Session {
                 let dist = ((px - d.forehead[0]).powi(2) + (py - d.forehead[1]).powi(2)).sqrt()
                     / d.fw.max(40.0)
                     + cs;
-                cands.push((dist, j, tr.id));
+                if c_len < cands.len() {
+                    cands[c_len] = (dist, j, ti);
+                    c_len += 1;
+                }
             }
         }
-        cands.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
-        let mut used_j: HashSet<usize> = HashSet::new();
-        let mut used_t: HashSet<u32> = HashSet::new();
-        for (dist, j, tid) in cands {
-            if used_j.contains(&j) || used_t.contains(&tid) {
+        for i in 1..c_len {
+            let key = cands[i];
+            let mut j = i;
+            while j > 0
+                && matches!(
+                    key.0.partial_cmp(&cands[j - 1].0),
+                    Some(std::cmp::Ordering::Less)
+                )
+            {
+                cands[j] = cands[j - 1];
+                j -= 1;
+            }
+            cands[j] = key;
+        }
+        let mut used_j = [false; 64];
+        let mut used_t = [false; 64];
+        for &(dist, j, ti) in &cands[..c_len] {
+            if used_j[j] || used_t[ti] {
                 continue;
             }
-            let Some(tr) = self.tracks.iter().find(|t| t.id == tid) else {
+            let Some(tr) = self.tracks.get(ti) else {
                 continue;
             };
             let thr = 1.0 + 1.5 * (now - tr.last_seen).clamp(0.0, 1.0);
             if dist > thr {
                 continue;
             }
-            used_j.insert(j);
-            used_t.insert(tid);
-            dets[j].track_id = Some(tid);
+            used_j[j] = true;
+            used_t[ti] = true;
+            dets[j].track_id = Some(tr.id);
         }
-        for d in &mut dets {
+        for d in dets.iter_mut() {
             if d.track_id.is_some() {
                 continue;
             }
@@ -656,49 +1059,60 @@ impl Session {
                 let mut tr = FaceTrack::new(&self.cfg, now);
                 tr.marker.lead_on = self.lead_on;
                 let id = tr.id;
+                let idx = self.tracks.len();
                 self.tracks.push(tr);
+                if idx < used_t.len() {
+                    used_t[idx] = true;
+                }
                 id
             } else {
-                let free = self
-                    .tracks
-                    .iter()
-                    .filter(|t| !used_t.contains(&t.id))
-                    .min_by(|a, b| {
-                        a.last_seen
-                            .partial_cmp(&b.last_seen)
-                            .unwrap_or(std::cmp::Ordering::Equal)
-                    })
-                    .map(|t| t.id);
+                let mut free: Option<usize> = None;
+                let mut free_seen = f64::INFINITY;
+                for (ti, t) in self.tracks.iter().enumerate() {
+                    if ti < used_t.len() && used_t[ti] {
+                        continue;
+                    }
+                    if free.is_none() || t.last_seen < free_seen {
+                        free = Some(ti);
+                        free_seen = t.last_seen;
+                    }
+                }
                 match free {
-                    Some(id) => {
-                        if let Some(tr) = self.tracks.iter_mut().find(|t| t.id == id) {
-                            tr.reset();
+                    Some(ti) => {
+                        self.tracks[ti].reset();
+                        if ti < used_t.len() {
+                            used_t[ti] = true;
                         }
-                        id
+                        self.tracks[ti].id
                     }
                     None => continue,
                 }
             };
-            used_t.insert(tid);
             d.track_id = Some(tid);
         }
         dets.retain(|d| d.track_id.is_some());
-        for d in &mut dets {
+        for d in dets.iter_mut() {
             let tid = d.track_id.unwrap_or(0);
             if let Some(tr) = self.tracks.iter_mut().find(|t| t.id == tid) {
                 tr.last_seen = now;
                 tr.last_xy = Some((d.forehead[0], d.forehead[1]));
-                tr.sig = Some(match tr.sig.take() {
-                    None => d.sig.clone(),
+                match tr.sig.as_mut() {
+                    None => tr.sig = Some(d.sig.to_vec()),
                     Some(s) => {
                         let n = s.len().min(d.sig.len());
-                        (0..n).map(|i| 0.9 * s[i] + 0.1 * d.sig[i]).collect()
+                        for i in 0..n {
+                            s[i] = 0.9 * s[i] + 0.1 * d.sig[i];
+                        }
+                        if s.len() > n {
+                            s.truncate(n);
+                        } else if s.len() < d.sig.len() {
+                            s.extend_from_slice(&d.sig[s.len()..]);
+                        }
                     }
-                });
+                }
                 tr.lm = Some(Arc::clone(&d.lm));
             }
         }
-        dets
     }
 
     /// v8 `update_track`: angles, parallax/extra liveness, Kalman, lead prediction,
@@ -718,6 +1132,14 @@ impl Session {
         let qm_every4 = self.qm.every(4);
         let qm_every6 = self.qm.every(6);
         let (pr, yr, rr) = d.angles;
+        let quad_ok = {
+            let q = &self.screen_quad;
+            self.screen_hist.len() == 5
+                && self.screen_hist.iter().filter(|&&v| v != 0).count() >= 4
+                && q.as_ref().is_some_and(|q| {
+                    q.len() == 4 && point_in_poly(q, d.forehead[0] as f32, d.forehead[1] as f32)
+                })
+        };
         let pred_pt;
         let cx;
         let cy;
@@ -742,7 +1164,9 @@ impl Session {
             let rot = pr.abs() + yr.abs();
             let ioc = ((pl[0][0] - pl[1][0]).powi(2) + (pl[0][1] - pl[1][1]).powi(2)).sqrt() + 1e-6;
             tr.par.update(&pl, ns, rot, ioc);
+            let _pt = Instant::now();
             tr.xl.update(lm_xyz, w, h, now, frame.as_ref(), d.fw, rot);
+            prof_add(7, _pt);
 
             let (speed, vx, vy) = tr.kalman.update(d.forehead, now, f64::from(cfg.kf_scale));
             tr.speed = speed;
@@ -762,23 +1186,35 @@ impl Session {
             cy = shown[1];
             pred_pt = (pred[0], pred[1]);
 
-            if !d.bd.is_empty() {
-                tr.bd_cache = d.bd.clone();
+            if d.bd_present {
+                if tr.bd_cache.is_empty() {
+                    for &name in &CAMEL_NAMES {
+                        tr.bd_cache.insert(name.to_string(), 0.0);
+                    }
+                }
+                for (i, &name) in CAMEL_NAMES.iter().enumerate() {
+                    if let Some(v) = tr.bd_cache.get_mut(name) {
+                        *v = d.bd[i];
+                    }
+                }
             }
             let bd = &tr.bd_cache;
             let bl = bd.get("eyeBlinkLeft").copied().unwrap_or(0.0);
             let br = bd.get("eyeBlinkRight").copied().unwrap_or(0.0);
             let (_, perclos) = tr.blink.update(bl, br, now);
             tr.perclos = perclos;
-            if cfg.use_yawn && !d.bd.is_empty() {
+            if cfg.use_yawn && d.bd_present {
                 let jaw = bd.get("jawOpen").copied().unwrap_or(0.0);
                 tr.yawn.update(jaw, now);
                 tr.yawn_count = tr.yawn.count();
             }
-            if cfg.use_expression && !d.bd.is_empty() {
-                let scores = expression_scores(&tr.bd_cache);
-                let pairs: Vec<(String, f64)> = scores.into_iter().collect();
-                tr.expression = tr.expr.update(&pairs);
+            if cfg.use_expression && d.bd_present {
+                let scores = expression_scores_fixed(&tr.bd_cache);
+                {
+                    let expr = &mut tr.expr;
+                    let out = &mut tr.expression;
+                    expr.update_fixed(scores, out);
+                }
             }
             if cfg.use_focus {
                 tr.focus_score = tr.focus.update(now, tr.yaw, tr.pitch);
@@ -796,8 +1232,9 @@ impl Session {
                     let cy0 = y0.clamp(0, fy) as usize;
                     let cy1 = y1.clamp(0, fy) as usize;
                     if cx1 > cx0 && cy1 > cy0 {
-                        let roi = aim_live::util::crop_bgr(frame.as_ref(), cx0, cy0, cx1, cy1);
-                        tr.rppg.update(now, &roi);
+                        let _pt = Instant::now();
+                        tr.rppg.update_roi(now, frame.as_ref(), cx0, cy0, cx1, cy1);
+                        prof_add(8, _pt);
                         tr.sig_bpm = tr.rppg.bpm;
                         tr.sig_rppg_q = tr.rppg.quality;
                     }
@@ -806,20 +1243,13 @@ impl Session {
             tr.sig_moire = d.moire;
             tr.sig_depth = d.depth;
             tr.sig_sharp = d.sharp;
-            if cfg.use_gaze && lm_xyz.len() > 474 {
+            if cfg.use_gaze {
                 tr.sig_gaze = tr.gaze.update(lm_xyz, w, h);
             }
         }
 
         // Non-blocking identity/PAD request (v8 update_identity).
         self.update_identity(idx, &d.lm, frame, w, h);
-
-        let screen_quad = self.screen_quad.clone();
-        let quad_ok = self.screen_hist.len() == 5
-            && self.screen_hist.iter().filter(|&&v| v != 0).count() >= 4
-            && screen_quad.as_ref().is_some_and(|q| {
-                q.len() == 4 && point_in_poly(q, d.forehead[0] as f32, d.forehead[1] as f32)
-            });
 
         let mut csv_line: Option<String> = None;
         let mut need_enroll = false;
@@ -851,14 +1281,20 @@ impl Session {
                 bd.get("browDownLeft").copied().unwrap_or(0.0)
                     + bd.get("browDownRight").copied().unwrap_or(0.0),
             ];
-            tr.spoof.screen_quad = if quad_ok { screen_quad } else { None };
+            let jaw_open = bd.get("jawOpen").copied().unwrap_or(0.0);
+            tr.sync_screen_quad(if quad_ok {
+                self.screen_quad.as_ref()
+            } else {
+                None
+            });
             tr.spoof.parallax_3d = tr.par.is_3d;
-            tr.spoof.xl = Some(XlSource::Extra(tr.xl.clone()));
+            let extra = tr.xl.flag_set(now);
+            let fg_ref = d.fg_slot.map(|s| &self.det_scratch.fg_pool[s as usize]);
             let inp = SpoofInput {
                 now,
                 xy: [d.fraw[0], d.fraw[1]],
                 bv: &bv,
-                fg: d.fg_roi.as_ref(),
+                fg: fg_ref,
                 blt: tr.blink.last_t,
                 bpm: tr.sig_bpm,
                 bq: tr.sig_rppg_q,
@@ -872,10 +1308,12 @@ impl Session {
                 rrppg: cfg.use_rppg,
                 use_neural: cfg.use_neural_pad,
             };
-            let (score, hard, reasons) = tr.spoof.update(&inp);
+            let _pt = Instant::now();
+            let (score, hard, reasons) = tr.spoof.update_flags(&inp, extra);
+            prof_add(9, _pt);
             tr.pad_score = score;
             tr.hard_pad = hard;
-            tr.pad_reasons = reasons;
+            tr.set_pad_reasons(&reasons);
 
             if self.logger.is_active() {
                 csv_line = Some(csv_row(now - self.t0, tr));
@@ -885,7 +1323,7 @@ impl Session {
                 blink_count: tr.blink.count,
                 yaw: tr.yaw,
                 pitch: tr.pitch,
-                jaw_open: bd.get("jawOpen").copied().unwrap_or(0.0),
+                jaw_open,
                 live_verified_until: tr.spoof.live_verified_until,
             };
             self.live.update(now, &mut ct);
@@ -1070,17 +1508,14 @@ impl Session {
 
     /// Non-blocking: collect finished worker results and apply them to tracks.
     pub fn drain_workers(&mut self) {
-        let id_results: Vec<EmbedResult> = match self.identity_worker.as_ref() {
-            Some(w) => {
-                let mut v = Vec::new();
-                while let Some(r) = w.try_recv() {
-                    v.push(r);
-                }
-                v
-            }
-            None => Vec::new(),
-        };
-        for r in id_results {
+        loop {
+            let r = match self.identity_worker.as_ref() {
+                Some(w) => w.try_recv(),
+                None => None,
+            };
+            let Some(r) = r else {
+                break;
+            };
             let Some((seq, tid)) = self.identity_in_flight else {
                 continue;
             };
@@ -1090,17 +1525,14 @@ impl Session {
             self.identity_in_flight = None;
             self.apply_embedding(tid, &r);
         }
-        let pad_results: Vec<PadResult> = match self.pad_worker.as_ref() {
-            Some(w) => {
-                let mut v = Vec::new();
-                while let Some(r) = w.try_recv() {
-                    v.push(r);
-                }
-                v
-            }
-            None => Vec::new(),
-        };
-        for r in pad_results {
+        loop {
+            let r = match self.pad_worker.as_ref() {
+                Some(w) => w.try_recv(),
+                None => None,
+            };
+            let Some(r) = r else {
+                break;
+            };
             let Some((seq, _)) = self.pad_in_flight else {
                 continue;
             };
@@ -1165,9 +1597,19 @@ impl Session {
         };
         let found = self.id_db.find_match(emb);
         let mark_seen = found.is_some() && self.frame_idx % 30 == 0;
-        let mark_id = found.as_ref().map(|m| m.0.clone());
+        let mark_id = if mark_seen {
+            found.as_ref().map(|m| m.0.clone())
+        } else {
+            None
+        };
         if let Some(tr) = self.tracks.iter_mut().find(|t| t.id == track_id) {
-            tr.embedding = Some(emb.clone());
+            match tr.embedding.as_mut() {
+                Some(dst) => {
+                    dst.clear();
+                    dst.extend_from_slice(emb);
+                }
+                None => tr.embedding = Some(emb.clone()),
+            }
             match found {
                 Some((id, label, conf)) => {
                     tr.identity_id = Some(id);
@@ -1273,19 +1715,17 @@ impl Session {
             self.screen_hist.pop_front();
         }
 
-        let dets = match self.detect(frame.as_ref(), now) {
-            Ok(d) => d,
-            Err(e) => {
-                eprintln!("[detect] {e}");
-                Vec::new()
-            }
-        };
-        let dets = self.associate(dets, now);
-        let mut draw = Vec::with_capacity(dets.len());
+        let mut dets = std::mem::take(&mut self.det_buf);
+        if let Err(e) = self.detect_into(frame.as_ref(), now, &mut dets) {
+            eprintln!("[detect] {e}");
+            dets.clear();
+        }
+        self.associate_in_place(&mut dets, now);
+        self.draw_queue.clear();
         for d in &dets {
             if let Some(step) = self.update_track(d, frame, now, w, h) {
                 if let Some(tid) = d.track_id {
-                    draw.push(DrawItem {
+                    self.draw_queue.push(DrawItem {
                         track_id: tid,
                         pred: step.pred,
                         cx: step.cx,
@@ -1294,7 +1734,7 @@ impl Session {
                 }
             }
         }
-        self.draw_queue = draw;
+        self.det_buf = dets;
         self.tracks
             .retain(|t| (now - t.last_seen) < f64::from(self.cfg.track_timeout));
         self.drain_workers();
@@ -1915,6 +2355,7 @@ fn warmup(lm: &mut FaceLandmarker, cfg: &Cfg) -> Result<(), AimAppError> {
     Ok(())
 }
 
+#[cfg(test)]
 fn v8_blendshape_name(snake: &str) -> String {
     if snake == "neutral" {
         return "_neutral".to_string();
@@ -2042,6 +2483,12 @@ fn local_stamp() -> String {
         tm.tm_min,
         tm.tm_sec
     )
+}
+
+impl Drop for Session {
+    fn drop(&mut self) {
+        prof_dump();
+    }
 }
 
 #[cfg(test)]

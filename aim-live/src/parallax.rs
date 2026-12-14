@@ -20,6 +20,22 @@ pub struct ParallaxLiveness {
     pub res_pct: f64,
     /// 3D-ness decision, `None` until enough samples.
     pub is_3d: Option<bool>,
+    sorted: Vec<f64>,
+}
+
+fn median_scratch(samples: &VecDeque<f64>, sorted: &mut Vec<f64>) -> Option<f64> {
+    if samples.is_empty() {
+        return None;
+    }
+    sorted.clear();
+    sorted.extend(samples.iter().copied());
+    sorted.sort_by(|a, b| a.total_cmp(b));
+    let n = sorted.len();
+    if n % 2 == 1 {
+        Some(sorted[n / 2])
+    } else {
+        Some(0.5 * (sorted[n / 2 - 1] + sorted[n / 2]))
+    }
 }
 
 impl Default for ParallaxLiveness {
@@ -41,10 +57,11 @@ impl ParallaxLiveness {
         Self {
             ref_plane: None,
             ref_nose: None,
-            calib: VecDeque::new(),
-            samples: VecDeque::new(),
+            calib: VecDeque::with_capacity(Self::REF_FRAMES),
+            samples: VecDeque::with_capacity(200),
             res_pct: 0.0,
             is_3d: None,
+            sorted: Vec::with_capacity(200),
         }
     }
 
@@ -79,10 +96,12 @@ impl ParallaxLiveness {
             }
             return;
         }
-        let ref_plane = self.ref_plane.clone().unwrap_or_default();
-        let h = match homography_dlt(&ref_plane, plane) {
-            Some(h) => h,
-            None => return,
+        let h = {
+            let ref_plane: &[[f64; 2]] = self.ref_plane.as_deref().unwrap_or(&[]);
+            match homography_dlt(ref_plane, plane) {
+                Some(h) => h,
+                None => return,
+            }
         };
         let rn = self.ref_nose.unwrap_or([0.0, 0.0]);
         let v = [
@@ -106,8 +125,8 @@ impl ParallaxLiveness {
             }
         }
         if self.samples.len() >= 15 {
-            let vals: Vec<f64> = self.samples.iter().copied().collect();
-            self.is_3d = Some(median(&vals).unwrap_or(0.0) >= Self::MIN_PCT);
+            let med = median_scratch(&self.samples, &mut self.sorted).unwrap_or(0.0);
+            self.is_3d = Some(med >= Self::MIN_PCT);
         }
     }
 }

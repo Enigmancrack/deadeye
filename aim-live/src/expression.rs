@@ -26,6 +26,28 @@ pub fn expression_scores(bd: &BTreeMap<String, f64>) -> BTreeMap<String, f64> {
     out
 }
 
+/// Stack version of [`expression_scores`] in the same insertion order.
+#[must_use]
+pub fn expression_scores_fixed(bd: &BTreeMap<String, f64>) -> [(&'static str, f64); 4] {
+    let g = |k: &str| bd.get(k).copied().unwrap_or(0.0);
+    [
+        ("HAPPY", 0.5 * (g("mouthSmileLeft") + g("mouthSmileRight"))),
+        (
+            "SAD",
+            0.5 * (g("mouthFrownLeft") + g("mouthFrownRight")) + 0.4 * g("browInnerUp"),
+        ),
+        (
+            "ANGRY",
+            0.5 * (g("browDownLeft") + g("browDownRight"))
+                + 0.4 * (g("mouthPressLeft") + g("mouthPressRight")),
+        ),
+        (
+            "SURPRISED",
+            (g("browInnerUp") + g("jawOpen") + 0.5 * (g("eyeWideLeft") + g("eyeWideRight"))) / 3.0,
+        ),
+    ]
+}
+
 /// v8 `ExpressionSmoother`: insertion-ordered EMA over emotion scores.
 #[derive(Clone, Debug)]
 pub struct ExpressionSmoother {
@@ -83,6 +105,34 @@ impl ExpressionSmoother {
             "NEUTRAL".to_string()
         } else {
             best.clone()
+        }
+    }
+
+    /// Zero-allocation steady-state update writing the label into `out`.
+    pub fn update_fixed(&mut self, s: [(&'static str, f64); 4], out: &mut String) {
+        for (k, v) in s {
+            if let Some(entry) = self.vals.iter_mut().find(|(kk, _)| kk == k) {
+                entry.1 = self.alpha * v + (1.0 - self.alpha) * entry.1;
+            } else {
+                self.vals.push((k.to_string(), v));
+            }
+        }
+        out.clear();
+        if self.vals.is_empty() {
+            out.push_str("NEUTRAL");
+            return;
+        }
+        let mut best_idx = 0usize;
+        for i in 1..self.vals.len() {
+            if self.vals[i].1 > self.vals[best_idx].1 {
+                best_idx = i;
+            }
+        }
+        let (best, val) = &self.vals[best_idx];
+        if *val < 0.25 {
+            out.push_str("NEUTRAL");
+        } else {
+            out.push_str(best);
         }
     }
 }

@@ -21,14 +21,15 @@ pub mod tremor;
 pub mod util;
 
 pub use basics::{
-    boundary_sharpness, depth_consistency, euler_from_matrix4, face_gray_roi, face_sig,
+    boundary_sharpness, boundary_sharpness_with, depth_consistency, euler_from_matrix4,
+    face_gray_roi, face_gray_roi_with, face_sig, face_sig_fixed, BoundaryScratch, FaceRoiScratch,
     GazeTracker, SIG_IDX,
 };
 pub use challenge::{ChallengeTrack, LivenessChallenge, ACTIONS};
-pub use expression::{expression_scores, ExpressionSmoother};
+pub use expression::{expression_scores, expression_scores_fixed, ExpressionSmoother};
 pub use extra_liveness::{ExtraLiveness, EAR_L, EAR_R, RIGID_IDX};
 pub use marker::{homography, norm_t, PinnedMarker};
-pub use moire::moire_score;
+pub use moire::{moire_score, moire_score_with, MoireScratch};
 pub use parallax::ParallaxLiveness;
 pub use rppg::{skin_mask, Rppg};
 pub use screen_quad::detect_screen_quad;

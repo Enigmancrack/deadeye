@@ -119,7 +119,12 @@ impl Drop for TempFile {
     }
 }
 
-fn make_session(model: PathBuf, db: &TempFile, terminal_live: bool) -> Result<Session, String> {
+fn make_session(
+    model: PathBuf,
+    db: &TempFile,
+    terminal_live: bool,
+    workers: bool,
+) -> Result<Session, String> {
     let preset = Preset::Fortress;
     let mut sc = SessionConfig::for_preset(preset);
     sc.cfg.terminal_live = terminal_live;
@@ -127,6 +132,9 @@ fn make_session(model: PathBuf, db: &TempFile, terminal_live: bool) -> Result<Se
     sc.identities_path = Some(db.0.clone());
     sc.logger_dir = std::env::temp_dir().join("aim_replay_logs");
     sc.pending_enroll = None;
+    // bench / selftest measure the detect+track critical path; replay parity keeps workers on
+    sc.enable_arcface = workers;
+    sc.enable_pad = workers;
     Session::new(sc).map_err(|e| format!("session: {e}"))
 }
 
@@ -181,7 +189,7 @@ fn replay_metrics(
         Image::<3>::from_vec(FIXTURE_W as usize, FIXTURE_H as usize, fixture.raw.clone())
             .map_err(|e| format!("fixture frame: {e}"))?,
     );
-    let mut sess = make_session(model, db, false)?;
+    let mut sess = make_session(model, db, false, true)?;
     let emb32: Vec<f32> = fixture.embedding.iter().map(|&x| x as f32).collect();
     let _ = sess.id_db.add_or_merge(Some(&emb32), "fixture");
 
@@ -371,7 +379,8 @@ fn bench_inner(frames: usize) -> Result<(), String> {
     let raw = load_bgr_gz(&path)?;
     let model = aim_mp::find_model().map_err(|e| format!("model: {e}"))?;
     let db = TempFile(temp_db_path("bench"));
-    let mut sess = make_session(model, &db, false)?;
+    let bench_workers = std::env::var_os("AIM_BENCH_WORKERS").is_some();
+    let mut sess = make_session(model, &db, false, bench_workers)?;
     let frame: Arc<Bgr> = Arc::new(
         Image::<3>::from_vec(FIXTURE_W as usize, FIXTURE_H as usize, raw)
             .map_err(|e| format!("fixture frame: {e}"))?,
@@ -379,14 +388,14 @@ fn bench_inner(frames: usize) -> Result<(), String> {
     let (w, h) = (f64::from(FIXTURE_W), f64::from(FIXTURE_H));
     let base_now = 0.071;
 
+    let mut dets = Vec::with_capacity(4);
     // Warm up ONNX workers and landmarker state; not measured.
     for i in 0..5_u64 {
         let now = base_now + i as f64 / 30.0;
         sess.frame_idx += 1;
-        let dets = sess
-            .detect(frame.as_ref(), now)
+        sess.detect_into(frame.as_ref(), now, &mut dets)
             .map_err(|e| format!("detect: {e}"))?;
-        let dets = sess.associate(dets, now);
+        sess.associate_in_place(&mut dets, now);
         for d in &dets {
             let _ = sess.update_track(d, &frame, now, w, h);
         }
@@ -401,12 +410,11 @@ fn bench_inner(frames: usize) -> Result<(), String> {
         let now = base_now + (i + 5) as f64 / 30.0;
         sess.frame_idx += 1;
         let t0 = Instant::now();
-        let dets = sess
-            .detect(frame.as_ref(), now)
+        sess.detect_into(frame.as_ref(), now, &mut dets)
             .map_err(|e| format!("detect: {e}"))?;
         let d_ms = t0.elapsed().as_secs_f64() * 1000.0;
         let t1 = Instant::now();
-        let dets = sess.associate(dets, now);
+        sess.associate_in_place(&mut dets, now);
         for d in &dets {
             let _ = sess.update_track(d, &frame, now, w, h);
         }
@@ -456,7 +464,7 @@ mod tests {
 
     #[test]
     fn percentiles_use_nearest_rank() {
-        let mut v: Vec<f64> = (1..=100).map(|i| f64::from(i)).collect();
+        let mut v: Vec<f64> = (1..=100).map(f64::from).collect();
         v.sort_by(|a, b| a.partial_cmp(b).expect("cmp"));
         assert_eq!(percentile(&v, 0.50), 50.0);
         assert_eq!(percentile(&v, 0.95), 95.0);

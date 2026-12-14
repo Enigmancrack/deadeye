@@ -3,7 +3,7 @@
 use std::collections::VecDeque;
 
 /// Rolling 60-sample jitter energy over x/y streams.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug)]
 pub struct MicroTremor {
     /// X sample window (max 60).
     pub xs: VecDeque<f32>,
@@ -11,12 +11,33 @@ pub struct MicroTremor {
     pub ys: VecDeque<f32>,
     /// Latest energy.
     pub energy: f32,
+    xv: Vec<f32>,
+    yv: Vec<f32>,
+    vx: Vec<f32>,
+    vy: Vec<f32>,
+    sq: Vec<f32>,
+}
+
+impl Default for MicroTremor {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl MicroTremor {
     /// Fresh instance.
+    #[must_use]
     pub fn new() -> Self {
-        Self::default()
+        Self {
+            xs: VecDeque::with_capacity(60),
+            ys: VecDeque::with_capacity(60),
+            energy: 0.0,
+            xv: Vec::with_capacity(60),
+            yv: Vec::with_capacity(60),
+            vx: Vec::with_capacity(59),
+            vy: Vec::with_capacity(59),
+            sq: Vec::with_capacity(59),
+        }
     }
 
     /// Clear streams and energy.
@@ -40,17 +61,24 @@ impl MicroTremor {
             self.energy = 0.0;
             return 0.0;
         }
-        let xv: Vec<f32> = self.xs.iter().copied().collect();
-        let yv: Vec<f32> = self.ys.iter().copied().collect();
-        let vx = diff_f32(&xv);
-        let vy = diff_f32(&yv);
-        self.energy = std_f32(&vx) + std_f32(&vy);
-        self.energy as f64
+        self.xv.clear();
+        self.xv.extend(self.xs.iter().copied());
+        self.yv.clear();
+        self.yv.extend(self.ys.iter().copied());
+        diff_f32_into(&self.xv, &mut self.vx);
+        diff_f32_into(&self.yv, &mut self.vy);
+        let sx = std_f32_scratch(&self.vx, &mut self.sq);
+        let sy = std_f32_scratch(&self.vy, &mut self.sq);
+        self.energy = sx + sy;
+        f64::from(self.energy)
     }
 }
 
-fn diff_f32(v: &[f32]) -> Vec<f32> {
-    v.windows(2).map(|w| w[1] - w[0]).collect()
+fn diff_f32_into(v: &[f32], out: &mut Vec<f32>) {
+    out.clear();
+    for w in v.windows(2) {
+        out.push(w[1] - w[0]);
+    }
 }
 
 fn pairwise_sum(v: &[f32]) -> f32 {
@@ -88,17 +116,15 @@ fn pairwise_sum(v: &[f32]) -> f32 {
     pairwise_sum(&v[..n2]) + pairwise_sum(&v[n2..])
 }
 
-fn std_f32(v: &[f32]) -> f32 {
+fn std_f32_scratch(v: &[f32], sq: &mut Vec<f32>) -> f32 {
     if v.is_empty() {
         return 0.0;
     }
     let mean = pairwise_sum(v) / v.len() as f32;
-    let sq: Vec<f32> = v
-        .iter()
-        .map(|x| {
-            let d = x - mean;
-            d * d
-        })
-        .collect();
-    (pairwise_sum(&sq) / v.len() as f32).sqrt()
+    sq.clear();
+    for &x in v {
+        let d = x - mean;
+        sq.push(d * d);
+    }
+    (pairwise_sum(sq) / v.len() as f32).sqrt()
 }

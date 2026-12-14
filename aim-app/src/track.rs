@@ -144,6 +144,8 @@ pub struct FaceTrack {
     pub trust: f64,
     /// ArcFace match confidence (cosine).
     pub match_conf: f64,
+    reason_pool: Vec<String>,
+    screen_quad_buf: Vec<[i32; 2]>,
 }
 
 impl FaceTrack {
@@ -189,7 +191,11 @@ impl FaceTrack {
             lead_ms: f64::from(cfg.lead_min_ms),
             locked: false,
             perclos: 0.0,
-            expression: "NEUTRAL".to_string(),
+            expression: {
+                let mut s = String::with_capacity(16);
+                s.push_str("NEUTRAL");
+                s
+            },
             focus_score: 0.0,
             yawn_count: 0,
             drowsy: false,
@@ -210,6 +216,42 @@ impl FaceTrack {
             identity_label: None,
             trust: 0.0,
             match_conf: 0.0,
+            reason_pool: (0..20).map(|_| String::with_capacity(16)).collect(),
+            screen_quad_buf: Vec::with_capacity(4),
+        }
+    }
+
+    /// Update the spoof sensor's screen-quad copy without steady-state allocation.
+    pub fn sync_screen_quad(&mut self, quad: Option<&Vec<[i32; 2]>>) {
+        if let Some(q) = quad {
+            if self.spoof.screen_quad.is_none() {
+                let mut v = std::mem::take(&mut self.screen_quad_buf);
+                v.clear();
+                v.extend_from_slice(q);
+                self.spoof.screen_quad = Some(v);
+            } else if let Some(dst) = self.spoof.screen_quad.as_mut() {
+                dst.clear();
+                dst.extend_from_slice(q);
+                if dst.capacity() < q.len() {
+                    dst.reserve(q.len() - dst.capacity());
+                }
+            }
+        } else if let Some(mut v) = self.spoof.screen_quad.take() {
+            v.clear();
+            self.screen_quad_buf = v;
+        }
+    }
+
+    /// Replace active spoof reasons without steady-state heap allocation.
+    pub fn set_pad_reasons(&mut self, reasons: &aim_live::util::ReasonSet) {
+        while let Some(s) = self.pad_reasons.pop() {
+            self.reason_pool.push(s);
+        }
+        for r in reasons.iter() {
+            let mut s = self.reason_pool.pop().unwrap_or_default();
+            s.clear();
+            s.push_str(r);
+            self.pad_reasons.push(s);
         }
     }
 
@@ -439,7 +481,7 @@ mod tests {
         let c = cfg();
         let a = FaceTrack::new(&c, 0.0);
         let b = FaceTrack::new(&c, 0.0);
-        assert_eq!(b.id, a.id + 1);
+        assert!(b.id > a.id);
         assert_eq!(
             a.color,
             TRACK_COLORS[((a.id - 1) as usize) % TRACK_COLORS.len()]

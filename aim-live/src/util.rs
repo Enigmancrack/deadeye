@@ -76,8 +76,87 @@ pub fn crop_gray(img: &Gray, x0: usize, y0: usize, x1: usize, y1: usize) -> Gray
     out
 }
 
+/// Fixed-size deduplicated set of static reason names (no heap allocation).
+#[derive(Clone, Copy, Debug, Default)]
+pub struct ReasonSet {
+    names: [&'static str; 20],
+    len: usize,
+}
+
+impl ReasonSet {
+    /// Empty set.
+    #[must_use]
+    pub const fn new() -> Self {
+        Self {
+            names: [""; 20],
+            len: 0,
+        }
+    }
+
+    /// Add a reason if not already present.
+    pub fn push(&mut self, r: &'static str) {
+        if !self.contains(r) && self.len < self.names.len() {
+            self.names[self.len] = r;
+            self.len += 1;
+        }
+    }
+
+    /// Whether `r` is in the set.
+    #[must_use]
+    pub fn contains(&self, r: &str) -> bool {
+        self.names[..self.len].contains(&r)
+    }
+
+    /// Number of reasons.
+    #[must_use]
+    pub const fn len(&self) -> usize {
+        self.len
+    }
+
+    /// Whether empty.
+    #[must_use]
+    pub const fn is_empty(&self) -> bool {
+        self.len == 0
+    }
+
+    /// Iterate reasons in insertion order.
+    pub fn iter(&self) -> impl Iterator<Item = &'static str> + '_ {
+        self.names[..self.len].iter().copied()
+    }
+}
+
+/// Map a known reason name to its `'static` form.
+#[must_use]
+pub fn intern_reason(r: &str) -> Option<&'static str> {
+    Some(match r {
+        "STATIC" => "STATIC",
+        "NO_BLINK" => "NO_BLINK",
+        "NO_MICRO" => "NO_MICRO",
+        "FLAT_TEX" => "FLAT_TEX",
+        "BLOWN" => "BLOWN",
+        "SCREEN" => "SCREEN",
+        "NO_RPPG" => "NO_RPPG",
+        "MOIRE" => "MOIRE",
+        "LOW_TREMOR" => "LOW_TREMOR",
+        "FLAT_DEPTH" => "FLAT_DEPTH",
+        "SHARP_EDGE" => "SHARP_EDGE",
+        "GAZE_STUCK" => "GAZE_STUCK",
+        "STATIC_FACE" => "STATIC_FACE",
+        "RIGID_SHEET" => "RIGID_SHEET",
+        "BORDER_RECT" => "BORDER_RECT",
+        "NEURAL_SPOOF" => "NEURAL_SPOOF",
+        _ => return None,
+    })
+}
+
 /// `cv2.Laplacian(gray, CV_64F)` (ksize 1) variance with reflect101 borders.
 pub fn laplacian_var(gray: &Gray) -> f64 {
+    let mut vals = Vec::new();
+    laplacian_var_scratch(gray, &mut vals)
+}
+
+/// Zero-allocation steady-state [`laplacian_var`] using caller-owned scratch.
+pub fn laplacian_var_scratch(gray: &Gray, vals: &mut Vec<f64>) -> f64 {
     let w = gray.width();
     let h = gray.height();
     if w == 0 || h == 0 {
@@ -100,7 +179,7 @@ pub fn laplacian_var(gray: &Gray) -> f64 {
             }
         }
     };
-    let mut vals = Vec::with_capacity(w * h);
+    vals.clear();
     for y in 0..h {
         for x in 0..w {
             let center = gray.get(x, y) as f64;
@@ -111,7 +190,7 @@ pub fn laplacian_var(gray: &Gray) -> f64 {
             vals.push(up + down + left + right - 4.0 * center);
         }
     }
-    std_dev(&vals).powi(2)
+    std_dev(vals).powi(2)
 }
 
 /// `cv2.GaussianBlur(gray, (3, 3), 0)`: [1, 2, 1]/4 separable, reflect101.
@@ -161,43 +240,60 @@ pub fn gaussian_blur3x3(gray: &Gray) -> Gray {
     out
 }
 
-/// 5x5 `MORPH_ELLIPSE` structuring element used by v8 `RPPG._skin_mask`.
-const ELLIPSE_5: [[bool; 5]; 5] = [
-    [false, false, true, false, false],
-    [true, true, true, true, true],
-    [true, true, true, true, true],
-    [true, true, true, true, true],
-    [false, false, true, false, false],
-];
+/// One 5x5 ellipse pass into caller-owned slices. The ellipse footprint is the
+/// union of a 3x5 horizontal box and a 5x1 vertical bar, so we split it into a
+/// vertical-3 scratch pass followed by horizontal-5 + vertical-5 combine.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn morph_pass_into(
+    src: &[u8],
+    w: usize,
+    h: usize,
+    erode: bool,
+    tmp: &mut [u8],
+    out: &mut [u8],
+) {
+    for y in 0..h {
+        let y0 = y.saturating_sub(1);
+        let y1 = (y + 1).min(h - 1);
+        let row = y * w;
+        for x in 0..w {
+            let mut acc: u8 = if erode { 255 } else { 0 };
+            for yy in y0..=y1 {
+                let v = src[yy * w + x];
+                acc = if erode { acc.min(v) } else { acc.max(v) };
+            }
+            tmp[row + x] = acc;
+        }
+    }
+    for y in 0..h {
+        let row = y * w;
+        let ys = y.saturating_sub(2);
+        let ye = (y + 2).min(h - 1);
+        for x in 0..w {
+            let mut acc: u8 = if erode { 255 } else { 0 };
+            let xs = x.saturating_sub(2);
+            let xe = (x + 2).min(w - 1);
+            for xx in xs..=xe {
+                let v = tmp[row + xx];
+                acc = if erode { acc.min(v) } else { acc.max(v) };
+            }
+            for yy in ys..=ye {
+                let v = src[yy * w + x];
+                acc = if erode { acc.min(v) } else { acc.max(v) };
+            }
+            out[row + x] = acc;
+        }
+    }
+}
 
 fn morph_pass(src: &Gray, erode: bool) -> Gray {
     let w = src.width();
     let h = src.height();
+    let mut tmp = vec![0u8; w * h];
+    let mut data = vec![0u8; w * h];
+    morph_pass_into(src.as_slice(), w, h, erode, &mut tmp, &mut data);
     let mut out = Gray::new(w, h);
-    for y in 0..h {
-        for x in 0..w {
-            let mut acc: u8 = if erode { 255 } else { 0 };
-            for (ky, row) in ELLIPSE_5.iter().enumerate() {
-                for (kx, &on) in row.iter().enumerate() {
-                    if !on {
-                        continue;
-                    }
-                    let xx = x as isize + kx as isize - 2;
-                    let yy = y as isize + ky as isize - 2;
-                    if xx < 0 || yy < 0 || xx >= w as isize || yy >= h as isize {
-                        continue;
-                    }
-                    let v = src.get(xx as usize, yy as usize);
-                    if erode {
-                        acc = acc.min(v);
-                    } else {
-                        acc = acc.max(v);
-                    }
-                }
-            }
-            out.put(x, y, acc);
-        }
-    }
+    out.as_mut_slice().copy_from_slice(&data);
     out
 }
 

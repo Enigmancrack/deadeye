@@ -4,7 +4,7 @@ use aim_vision::Gray;
 use std::collections::VecDeque;
 
 use crate::extra_liveness::ExtraLiveness;
-use crate::util::{laplacian_var, std_dev};
+use crate::util::{intern_reason, laplacian_var_scratch, ReasonSet};
 
 /// Flag weights (v8 `SpoofSensor.W`).
 pub const W_STATIC: f64 = 30.0;
@@ -69,20 +69,12 @@ pub fn is_hard_reason(r: &str) -> bool {
 
 /// Source of extra-liveness flags.
 #[derive(Clone, Debug)]
+#[allow(clippy::large_enum_variant)] // Extra is large by design; Stub is test-only
 pub enum XlSource {
     /// Real `ExtraLiveness`.
     Extra(ExtraLiveness),
     /// Test/stub constant flags.
     Stub(Vec<String>),
-}
-
-impl XlSource {
-    fn flags(&self, now: f64) -> Vec<String> {
-        match self {
-            XlSource::Extra(e) => e.flags(now),
-            XlSource::Stub(v) => v.clone(),
-        }
-    }
 }
 
 /// Per-frame inputs to [`SpoofSensor::update`].
@@ -153,6 +145,9 @@ pub struct SpoofSensor {
     pub neural_print: f64,
     /// Neural PAD replay probability.
     pub neural_replay: f64,
+    blend_pool: Vec<Vec<f64>>,
+    reason_pool: Vec<String>,
+    lap_vals: Vec<f64>,
 }
 
 impl Default for SpoofSensor {
@@ -165,31 +160,47 @@ impl SpoofSensor {
     /// New sensor.
     pub fn new() -> Self {
         Self {
-            pos: VecDeque::new(),
-            blend: VecDeque::new(),
+            pos: VecDeque::with_capacity(256),
+            blend: VecDeque::with_capacity(256),
             first_seen: None,
             score: 0.0,
             hard_score: 0.0,
-            reasons: Vec::new(),
+            reasons: Vec::with_capacity(20),
             screen_quad: None,
             live_verified_until: 0.0,
-            gaze_hist: VecDeque::new(),
+            gaze_hist: VecDeque::with_capacity(128),
             parallax_3d: None,
             xl: None,
             neural_live: 0.0,
             neural_print: 0.0,
             neural_replay: 0.0,
+            blend_pool: (0..100).map(|_| Vec::with_capacity(8)).collect(),
+            reason_pool: (0..20).map(|_| String::with_capacity(16)).collect(),
+            lap_vals: Vec::with_capacity(64 * 64),
+        }
+    }
+
+    fn recycle_reasons(&mut self) {
+        while let Some(s) = self.reasons.pop() {
+            self.reason_pool.push(s);
+        }
+    }
+
+    fn recycle_blends(&mut self) {
+        while let Some(mut b) = self.blend.pop_front() {
+            b.clear();
+            self.blend_pool.push(b);
         }
     }
 
     /// Reset dynamic state (keeps `screen_quad` and `live_verified_until`).
     pub fn reset(&mut self) {
         self.pos.clear();
-        self.blend.clear();
+        self.recycle_blends();
         self.first_seen = None;
         self.score = 0.0;
         self.hard_score = 0.0;
-        self.reasons.clear();
+        self.recycle_reasons();
         self.gaze_hist.clear();
         self.parallax_3d = None;
         self.xl = None;
@@ -207,8 +218,36 @@ impl SpoofSensor {
         }
     }
 
+    fn extra_from_xl(&mut self, now: f64) -> ReasonSet {
+        match self.xl.as_mut() {
+            Some(XlSource::Extra(e)) => e.flag_set(now),
+            Some(XlSource::Stub(v)) => {
+                let mut rs = ReasonSet::new();
+                for s in v.iter() {
+                    if let Some(r) = intern_reason(s) {
+                        rs.push(r);
+                    }
+                }
+                rs
+            }
+            None => ReasonSet::new(),
+        }
+    }
+
     /// Process one frame; returns `(score, hard_score, reasons)`.
     pub fn update(&mut self, inp: &SpoofInput<'_>) -> (f64, f64, Vec<String>) {
+        let extra = self.extra_from_xl(inp.now);
+        let (score, hard, flags) = self.update_flags(inp, extra);
+        let out = flags.iter().map(str::to_string).collect();
+        (score, hard, out)
+    }
+
+    /// Zero-allocation steady-state update; `extra` carries extra-liveness flags.
+    pub fn update_flags(
+        &mut self,
+        inp: &SpoofInput<'_>,
+        extra: ReasonSet,
+    ) -> (f64, f64, ReasonSet) {
         let now = inp.now;
         if self.first_seen.is_none() {
             self.first_seen = Some(now);
@@ -223,37 +262,63 @@ impl SpoofSensor {
         while let Some(b) = self.blend.front() {
             let t = b.first().copied().unwrap_or(0.0);
             if now - t > 2.5 {
-                self.blend.pop_front();
+                if let Some(mut old) = self.blend.pop_front() {
+                    old.clear();
+                    self.blend_pool.push(old);
+                }
             } else {
                 break;
             }
         }
         self.pos.push_back((now, inp.xy[0], inp.xy[1]));
-        self.blend.push_back(inp.bv.to_vec());
+        let mut bvec = self
+            .blend_pool
+            .pop()
+            .unwrap_or_else(|| Vec::with_capacity(inp.bv.len().max(8)));
+        bvec.clear();
+        bvec.extend_from_slice(inp.bv);
+        self.blend.push_back(bvec);
         self.gaze_hist.push_back((now, inp.gaze[0], inp.gaze[1]));
         while self.gaze_hist.len() > 90 {
             self.gaze_hist.pop_front();
         }
-        let mut reasons: Vec<String> = Vec::new();
-        let mut hard: Vec<String> = Vec::new();
+        let mut reasons = ReasonSet::new();
         let first = self.first_seen.unwrap_or(now);
 
         if self.pos.len() >= 15 {
             let n = self.pos.len() as f64;
-            let xs: Vec<f32> = self.pos.iter().map(|p| p.1 as f32).collect();
-            let ys: Vec<f32> = self.pos.iter().map(|p| p.2 as f32).collect();
-            let mean_x = xs.iter().map(|&v| v as f64).sum::<f64>() / n;
-            let mean_y = ys.iter().map(|&v| v as f64).sum::<f64>() / n;
-            let var_x = xs.iter().map(|&v| (v as f64 - mean_x).powi(2)).sum::<f64>() / n;
-            let var_y = ys.iter().map(|&v| (v as f64 - mean_y).powi(2)).sum::<f64>() / n;
-            let xmin = xs.iter().cloned().fold(f32::INFINITY, f32::min);
-            let xmax = xs.iter().cloned().fold(f32::NEG_INFINITY, f32::max);
-            let ymin = ys.iter().cloned().fold(f32::INFINITY, f32::min);
-            let ymax = ys.iter().cloned().fold(f32::NEG_INFINITY, f32::max);
+            let mut sx = 0.0f64;
+            let mut sy = 0.0f64;
+            let mut xmin = f32::INFINITY;
+            let mut xmax = f32::NEG_INFINITY;
+            let mut ymin = f32::INFINITY;
+            let mut ymax = f32::NEG_INFINITY;
+            for p in &self.pos {
+                let xv = p.1 as f32;
+                let yv = p.2 as f32;
+                sx += xv as f64;
+                sy += yv as f64;
+                xmin = xmin.min(xv);
+                xmax = xmax.max(xv);
+                ymin = ymin.min(yv);
+                ymax = ymax.max(yv);
+            }
+            let mean_x = sx / n;
+            let mean_y = sy / n;
+            let mut vx = 0.0f64;
+            let mut vy = 0.0f64;
+            for p in &self.pos {
+                let xv = p.1 as f32;
+                let yv = p.2 as f32;
+                vx += (xv as f64 - mean_x).powi(2);
+                vy += (yv as f64 - mean_y).powi(2);
+            }
+            let var_x = vx / n;
+            let var_y = vy / n;
             let std_max = var_x.sqrt().max(var_y.sqrt());
             let range_max = (xmax - xmin).max(ymax - ymin) as f64;
             if std_max < 1.5 && range_max < 4.0 {
-                reasons.push("STATIC".to_string());
+                reasons.push("STATIC");
             }
         }
         if now - first > 6.0 {
@@ -262,7 +327,7 @@ impl SpoofSensor {
                 Some(t) => now - t > 6.0,
             };
             if ok {
-                reasons.push("NO_BLINK".to_string());
+                reasons.push("NO_BLINK");
             }
         }
         if self.blend.len() >= 20 && inp.bv.iter().any(|&v| v != 0.0) {
@@ -271,12 +336,12 @@ impl SpoofSensor {
                 let n = self.blend.len() as f64;
                 let mut max_var = 0.0f64;
                 for d in 0..dims {
-                    let mean = self
+                    let sum = self
                         .blend
                         .iter()
                         .map(|r| r.get(d).copied().unwrap_or(0.0))
-                        .sum::<f64>()
-                        / n;
+                        .sum::<f64>();
+                    let mean = sum / n;
                     let var = self
                         .blend
                         .iter()
@@ -289,86 +354,91 @@ impl SpoofSensor {
                     max_var = max_var.max(var);
                 }
                 if max_var < 1.5e-3 {
-                    reasons.push("NO_MICRO".to_string());
+                    reasons.push("NO_MICRO");
                 }
             }
         }
         if inp.rtxt {
             if let Some(fg) = inp.fg {
                 if fg.width() > 0 && fg.height() > 0 {
-                    if laplacian_var(fg) < 35.0 {
-                        reasons.push("FLAT_TEX".to_string());
+                    if laplacian_var_scratch(fg, &mut self.lap_vals) < 35.0 {
+                        reasons.push("FLAT_TEX");
                     }
                     let total = fg.as_slice().len();
                     let blown = fg.as_slice().iter().filter(|&&v| v > 235).count();
                     if total > 0 && blown as f64 / total as f64 > 0.05 {
-                        reasons.push("BLOWN".to_string());
+                        reasons.push("BLOWN");
                     }
                 }
             }
         }
         if self.screen_quad.is_some() {
-            reasons.push("SCREEN".to_string());
-            hard.push("SCREEN".to_string());
+            reasons.push("SCREEN");
         }
         if inp.rrppg && now - first > 8.0 {
             let ok = inp.bpm.is_none() || inp.bq < 0.35;
             if ok {
-                reasons.push("NO_RPPG".to_string());
+                reasons.push("NO_RPPG");
             }
         }
         if inp.rmoi && inp.moi > 0.18 {
-            reasons.push("MOIRE".to_string());
-            hard.push("MOIRE".to_string());
+            reasons.push("MOIRE");
         }
-        if now - first > 2.0 && inp.trm < 0.15 && reasons.iter().any(|r| r == "STATIC") {
-            reasons.push("LOW_TREMOR".to_string());
+        if now - first > 2.0 && inp.trm < 0.15 && reasons.contains("STATIC") {
+            reasons.push("LOW_TREMOR");
         }
         if self.parallax_3d == Some(false) {
-            reasons.push("FLAT_DEPTH".to_string());
-            hard.push("FLAT_DEPTH".to_string());
+            reasons.push("FLAT_DEPTH");
         }
         if inp.shp > 180.0 {
             if let Some(fg) = inp.fg {
                 if fg.width() > 0 && fg.height() > 0 {
-                    let vals: Vec<f64> = fg.as_slice().iter().map(|&v| v as f64).collect();
-                    if std_dev(&vals) > 40.0 {
-                        reasons.push("SHARP_EDGE".to_string());
+                    let slice = fg.as_slice();
+                    let n = slice.len() as f64;
+                    let m = slice.iter().map(|&v| v as f64).sum::<f64>() / n;
+                    let var = slice.iter().map(|&v| (v as f64 - m).powi(2)).sum::<f64>() / n;
+                    if var.sqrt() > 40.0 {
+                        reasons.push("SHARP_EDGE");
                     }
                 }
             }
         }
         if self.gaze_hist.len() >= 60 && now - first > 4.0 {
             let n = self.gaze_hist.len() as f64;
-            let xs: Vec<f32> = self.gaze_hist.iter().map(|p| p.1 as f32).collect();
-            let ys: Vec<f32> = self.gaze_hist.iter().map(|p| p.2 as f32).collect();
-            let mx = xs.iter().map(|&v| v as f64).sum::<f64>() / n;
-            let my = ys.iter().map(|&v| v as f64).sum::<f64>() / n;
-            let vx = xs.iter().map(|&v| (v as f64 - mx).powi(2)).sum::<f64>() / n;
-            let vy = ys.iter().map(|&v| (v as f64 - my).powi(2)).sum::<f64>() / n;
-            if vx.sqrt().max(vy.sqrt()) < 0.02 {
-                reasons.push("GAZE_STUCK".to_string());
+            let mut sx = 0.0f64;
+            let mut sy = 0.0f64;
+            for p in &self.gaze_hist {
+                sx += (p.1 as f32) as f64;
+                sy += (p.2 as f32) as f64;
+            }
+            let mx = sx / n;
+            let my = sy / n;
+            let mut vx = 0.0f64;
+            let mut vy = 0.0f64;
+            for p in &self.gaze_hist {
+                let xv = p.1 as f32;
+                let yv = p.2 as f32;
+                vx += (xv as f64 - mx).powi(2);
+                vy += (yv as f64 - my).powi(2);
+            }
+            let vr_x = vx / n;
+            let vr_y = vy / n;
+            if vr_x.sqrt().max(vr_y.sqrt()) < 0.02 {
+                reasons.push("GAZE_STUCK");
             }
         }
-        if let Some(xl) = &self.xl {
-            reasons.extend(xl.flags(now));
+        for r in extra.iter() {
+            reasons.push(r);
         }
         if inp.use_neural && self.neural_live > 0.0 && self.neural_live < 0.60 {
-            reasons.push("NEURAL_SPOOF".to_string());
-            hard.push("NEURAL_SPOOF".to_string());
-        }
-        let mut dedup: Vec<String> = Vec::new();
-        for r in reasons {
-            if !dedup.contains(&r) {
-                dedup.push(r);
-            }
+            reasons.push("NEURAL_SPOOF");
         }
         let mut base = 0.0f64;
         let mut hs = 0.0f64;
-        for r in &dedup {
+        for r in reasons.iter() {
             let w = reason_weight(r);
             base += w;
-            if is_hard_reason(r) || hard.contains(r) {
+            if is_hard_reason(r) {
                 hs += w;
             }
         }
@@ -378,7 +448,13 @@ impl SpoofSensor {
         }
         self.score = base.min(100.0);
         self.hard_score = hs.min(100.0);
-        self.reasons = dedup.clone();
-        (self.score, self.hard_score, dedup)
+        self.recycle_reasons();
+        for r in reasons.iter() {
+            let mut s = self.reason_pool.pop().unwrap_or_default();
+            s.clear();
+            s.push_str(r);
+            self.reasons.push(s);
+        }
+        (self.score, self.hard_score, reasons)
     }
 }
