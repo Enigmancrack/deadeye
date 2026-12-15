@@ -1,4 +1,6 @@
-# aim-rs
+# DEADEYE — real-time face tracking, liveness & aim prediction in Rust
+
+*Formerly published as `aim-rs`.*
 
 Rust port of **aim-fortress v8** (`head_predict_fortress_v8.py`: real-time face landmarking,
 head-pose tracking, ArcFace identity, neural PAD, liveness heuristics, aim-cursor prediction and
@@ -17,7 +19,7 @@ HUD). Same models, same thresholds, same behaviour — bit-exact where it matter
 | `aim-predict` | zero-dependency smoothing + motion prediction: `V8Kalman`, `OneEuro`, `AlphaBeta`, `AlphaBetaGamma`, `WeightedLsq`, `ConstAccelKalman`, `DampedVelocity`, `AnglePredictor`, `SelfTuning` (online σ/activity adaptation, C1-continuous `predict_at`) |
 | `aim-app` | `Session` / `FaceTrack`: detect → associate → track → identity/PAD workers → liveness → HUD snapshot, terminal log, CSV log, auto-downgrade |
 | `aim-hud` | `minifb` window, `tiny-skia` overlay, `fontdue` text, 60 Hz redraw from latest-state snapshot |
-| `aim-cli` | binary `aim`: live loop, `replay`, `bench-replay`, `--probe`, `--selftest`, `--enroll`, `--log` |
+| `aim-cli` | binary `deadeye`: live loop, `replay`, `bench-replay`, `--probe`, `--selftest`, `--enroll`, `--log` |
 
 ## Requirements (this machine)
 
@@ -34,13 +36,13 @@ HUD). Same models, same thresholds, same behaviour — bit-exact where it matter
 ```bash
 export PATH=~/.cargo/bin:$PATH
 cargo build --release
-./target/release/aim                      # live HUD, FORTRESS preset
-./target/release/aim --headless --duration 5
-./target/release/aim --probe              # devices / libs / models / identities
-./target/release/aim --selftest           # landmarker smoke
-./target/release/aim replay fixtures/f00.bgr.gz --json   # full pipeline on one fixture
-./target/release/aim bench-replay --frames 200           # latency percentiles, FPS, VmHWM
-AIM_BENCH_WORKERS=1 ./target/release/aim bench-replay --frames 200   # include ArcFace/PAD workers
+./target/release/deadeye                      # live HUD, FORTRESS preset
+./target/release/deadeye --headless --duration 5
+./target/release/deadeye --probe              # devices / libs / models / identities
+./target/release/deadeye --selftest           # landmarker smoke
+./target/release/deadeye replay fixtures/f00.bgr.gz --json   # full pipeline on one fixture
+./target/release/deadeye bench-replay --frames 200           # latency percentiles, FPS, VmHWM
+AIM_BENCH_WORKERS=1 ./target/release/deadeye bench-replay --frames 200   # include ArcFace/PAD workers
 ```
 
 Keys: `1-4` presets, `Q`/`ESC` quit, `H` help, `A` angles, `C` csv log, `R` reset, `S` spoof,

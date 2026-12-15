@@ -8,7 +8,7 @@ use clap::{Parser, Subcommand};
 /// aim-rs — HEADPOSE FORTRESS v8.0 port
 #[derive(Debug, Parser)]
 #[command(
-    name = "aim",
+    name = "deadeye",
     version,
     about,
     long_about = None,

@@ -7,7 +7,7 @@ rust-version.workspace = true
 license.workspace = true
 
 [[bin]]
-name = "aim"
+name = "deadeye"
 path = "src/main.rs"
 
 [dependencies]
