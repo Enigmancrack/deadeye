@@ -1182,13 +1182,16 @@ impl Session {
             tr.pitch_p = pp - tr.baseline[0];
             tr.yaw_p = yp - tr.baseline[1];
             tr.roll_p = rp - tr.baseline[2];
-            let pred = tr.kalman.predict_dt(ls);
-            tr.aim_xy = Some((pred[0], pred[1]));
+            // SelfTuning predictor drives the HUD aim marker: where the tracked forehead
+            // point will be `lead_ms` ahead of the last detection (v8 used kalman.predict_dt).
+            let pred_p = tr.predictor.predict_at(now + ls);
+            let pred: (f64, f64) = (f64::from(pred_p[0]), f64::from(pred_p[1]));
+            tr.aim_xy = Some(pred);
             let shown = tr.pinned([d.forehead[0], d.forehead[1]], now);
             tr.locked = tr.marker.locked;
             cx = shown[0];
             cy = shown[1];
-            pred_pt = (pred[0], pred[1]);
+            pred_pt = pred;
 
             if d.bd_present {
                 if tr.bd_cache.is_empty() {

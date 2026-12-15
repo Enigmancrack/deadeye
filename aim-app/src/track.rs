@@ -488,6 +488,17 @@ mod tests {
     }
 
     #[test]
+    fn predictor_drives_pred_xy_when_updated() {
+        let mut tr = FaceTrack::new(&cfg(), 0.0);
+        tr.predictor.update(1.0, [100.0, 50.0]);
+        tr.pred_init = true;
+        let (px, py) = tr.pred_xy(1.05).expect("prediction");
+        assert!((px - 100.0).abs() < 1.0 && (py - 50.0).abs() < 1.0);
+        tr.reset();
+        assert!(!tr.pred_init);
+    }
+
+    #[test]
     fn calibrate_captures_baseline_and_resets_angles() {
         let mut tr = FaceTrack::new(&cfg(), 0.0);
         tr.calibrate(); // no angles yet -> no-op
