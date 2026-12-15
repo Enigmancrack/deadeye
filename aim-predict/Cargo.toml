@@ -1,0 +1,17 @@
+[package]
+name = "aim-predict"
+version = "0.1.0"
+edition = "2021"
+description = "Zero-dependency head-motion prediction and smoothing primitives (v8 Kalman port + tunable filters)"
+license = "MIT"
+
+[lib]
+name = "aim_predict"
+path = "src/lib.rs"
+
+[dependencies]
+
+[profile.release]
+lto = "fat"
+codegen-units = 1
+panic = "abort"

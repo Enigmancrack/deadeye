@@ -40,6 +40,10 @@ pub struct FaceTrack {
     pub color: [u8; 3],
     /// Forehead-point Kalman filter.
     pub kalman: AdaptiveKalman,
+    /// Online-adaptive predictor (aim-predict SelfTuning) for cursor lead/60 Hz render.
+    pub predictor: Box<dyn aim_predict::Predictor>,
+    /// True once the predictor received at least one detection since the last reset.
+    pub pred_init: bool,
     /// Head-pose angular tracker.
     pub angles: AngularTracker,
     /// Blink / PERCLOS detector.
@@ -148,6 +152,16 @@ pub struct FaceTrack {
     screen_quad_buf: Vec<[i32; 2]>,
 }
 
+/// Tuneds Fortress config from `predict.toml` (aim-predict-lab round 2), SelfTuning variant.
+fn new_predictor() -> Box<dyn aim_predict::Predictor> {
+    let table =
+        aim_predict::PresetTable::from_toml(include_str!("../predict.toml")).unwrap_or_default();
+    if let Some(c) = table.get("fortress", aim_predict::AlgKind::SelfTuning) {
+        return aim_predict::make_predictor(c);
+    }
+    let d = aim_predict::PredictCfg::for_kind(aim_predict::AlgKind::SelfTuning);
+    aim_predict::make_predictor(&d)
+}
 impl FaceTrack {
     /// Allocate a new track with the v8 default state.
     ///
@@ -160,6 +174,8 @@ impl FaceTrack {
             id,
             color,
             kalman: AdaptiveKalman::new(),
+            predictor: new_predictor(),
+            pred_init: false,
             angles: AngularTracker::new(),
             blink: BlinkDetector::new(),
             yawn: YawnDetector::new(),
@@ -260,6 +276,8 @@ impl FaceTrack {
     /// The instance keeps `lead_on` from the previous marker; the id and colour are
     /// not re-rolled, exactly like v8.
     pub fn reset(&mut self) {
+        self.predictor.reset();
+        self.pred_init = false;
         self.kalman.reset();
         self.angles.reset();
         self.blink.reset();
@@ -301,6 +319,10 @@ impl FaceTrack {
     /// is initialised (v8 `FaceTrack.pred_xy`).
     #[must_use]
     pub fn pred_xy(&self, now: f64) -> Option<(f64, f64)> {
+        if self.pred_init {
+            let p = self.predictor.predict_at(now);
+            return Some((f64::from(p[0]), f64::from(p[1])));
+        }
         if !self.kalman.is_ready() {
             return self.last_xy;
         }

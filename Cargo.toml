@@ -7,7 +7,7 @@ members = [
     "aim-vision",
     "aim-hud",
     "aim-cli",
-    "aim-id",
+    "aim-id", "aim-predict",
     "aim-live",
     "aim-app",
 ]

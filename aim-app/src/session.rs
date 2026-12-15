@@ -1169,6 +1169,10 @@ impl Session {
             prof_add(7, _pt);
 
             let (speed, vx, vy) = tr.kalman.update(d.forehead, now, f64::from(cfg.kf_scale));
+            // online-adaptive predictor (aim-predict SelfTuning): drives pred_xy / 60 Hz lead
+            tr.predictor
+                .update(now, [d.forehead[0] as f32, d.forehead[1] as f32]);
+            tr.pred_init = true;
             tr.speed = speed;
             tr.fw_last = d.fw;
             tr.push_trail(d.forehead[0], d.forehead[1]);
